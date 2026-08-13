@@ -11,6 +11,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
 
 - Native: `gl` (X11-free), `jpegdecoder`, `jpegencoder`, `pngencoder`, `lcmm`, `FL`
 - JPEG codec: **libjpeg-turbo 3.0.4** (static `jpeg-static`, libjpeg API)
+- PNG codec: **libpng 1.6.58** + **zlib 1.3.2** (compiled into `gl` / `pngencoder`)
 - Java packages renamed:
   - `javax.imageio.*` → `jp.kshoji.javax.imageio.*`
   - `java.awt.*` → `jp.kshoji.java.awt.*`
@@ -75,7 +76,6 @@ ImageIO.write(img, "png", outputStream);
 - High-quality text anti-aliasing and `JavaTextRenderer` bitmap blit remain deferred
 - On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface
-- Vendored libpng 1.5.14 / zlib not upgraded
 - `:sample` release builds with R8 minify; library ships `consumer-rules.pro` for JNI/SPI keeps
 
 ## Legacy

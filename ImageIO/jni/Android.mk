@@ -81,15 +81,14 @@ include $(BUILD_SHARED_LIBRARY)
 include $(CLEAR_VARS)
 
 
-# pngencoder
+# pngencoder (legacy ndk-build — prefer jni/CMakeLists.txt)
+# libpng/zlib now live under third_party/libpng-1.6.58 and third_party/zlib-1.3.2
 LOCAL_MODULE    := pngencoder
 LOCAL_SRC_FILES := $(LOCAL_MODULE)/pngencoder.c
-LOCAL_SRC_FILES += $(LOCAL_MODULE)/libpng-1.5.14/png.c $(LOCAL_MODULE)/libpng-1.5.14/pngerror.c $(LOCAL_MODULE)/libpng-1.5.14/pngget.c $(LOCAL_MODULE)/libpng-1.5.14/pngmem.c $(LOCAL_MODULE)/libpng-1.5.14/pngpread.c $(LOCAL_MODULE)/libpng-1.5.14/pngread.c $(LOCAL_MODULE)/libpng-1.5.14/pngrio.c $(LOCAL_MODULE)/libpng-1.5.14/pngrtran.c $(LOCAL_MODULE)/libpng-1.5.14/pngrutil.c $(LOCAL_MODULE)/libpng-1.5.14/pngset.c $(LOCAL_MODULE)/libpng-1.5.14/pngtest.c $(LOCAL_MODULE)/libpng-1.5.14/pngtrans.c $(LOCAL_MODULE)/libpng-1.5.14/pngwio.c $(LOCAL_MODULE)/libpng-1.5.14/pngwrite.c $(LOCAL_MODULE)/libpng-1.5.14/pngwtran.c $(LOCAL_MODULE)/libpng-1.5.14/pngwutil.c
-LOCAL_SRC_FILES += $(LOCAL_MODULE)/zlib-1.2.7/adler32.c $(LOCAL_MODULE)/zlib-1.2.7/compress.c $(LOCAL_MODULE)/zlib-1.2.7/crc32.c $(LOCAL_MODULE)/zlib-1.2.7/deflate.c $(LOCAL_MODULE)/zlib-1.2.7/gzclose.c $(LOCAL_MODULE)/zlib-1.2.7/gzlib.c $(LOCAL_MODULE)/zlib-1.2.7/gzread.c $(LOCAL_MODULE)/zlib-1.2.7/gzwrite.c $(LOCAL_MODULE)/zlib-1.2.7/infback.c $(LOCAL_MODULE)/zlib-1.2.7/inffast.c $(LOCAL_MODULE)/zlib-1.2.7/inflate.c $(LOCAL_MODULE)/zlib-1.2.7/inftrees.c $(LOCAL_MODULE)/zlib-1.2.7/trees.c $(LOCAL_MODULE)/zlib-1.2.7/uncompr.c $(LOCAL_MODULE)/zlib-1.2.7/zutil.c
+# LOCAL_SRC_FILES += third_party/libpng-1.6.58/*.c third_party/zlib-1.3.2/*.c  (use CMake)
 LOCAL_SRC_FILES += exceptions.c
 LOCAL_CFLAGS += -DLINUX
-LOCAL_C_INCLUDES := $(LOCAL_PATH)/$(LOCAL_MODULE)/include $(LOCAL_PATH)/$(LOCAL_MODULE)/libpng-1.5.14 $(LOCAL_PATH)/$(LOCAL_MODULE)/../include $(LOCAL_PATH)/$(LOCAL_MODULE)
-LOCAL_C_INCLUDES += $(LOCAL_MODULE)/libpng-1.5.14 $(LOCAL_MODULE)/zlib-1.2.7
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/$(LOCAL_MODULE)/include $(LOCAL_PATH)/third_party/libpng-1.6.58 $(LOCAL_PATH)/third_party/zlib-1.3.2 $(LOCAL_PATH)/include
 include $(BUILD_SHARED_LIBRARY)
 include $(CLEAR_VARS)
 

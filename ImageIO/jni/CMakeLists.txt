@@ -32,9 +32,10 @@ set(EXCEPTIONS_C ${JNI_ROOT}/exceptions.c)
 
 # ---------------------------------------------------------------------------
 # Shared png + zlib sources (used by pngencoder and gl)
+# Portable C builds only (no ARM NEON / Intel SSE objects).
 # ---------------------------------------------------------------------------
-set(LIBPNG_DIR ${JNI_ROOT}/pngencoder/libpng-1.5.14)
-set(ZLIB_DIR ${JNI_ROOT}/pngencoder/zlib-1.2.7)
+set(LIBPNG_DIR ${JNI_ROOT}/third_party/libpng-1.6.58)
+set(ZLIB_DIR ${JNI_ROOT}/third_party/zlib-1.3.2)
 
 set(LIBPNG_SRCS
     ${LIBPNG_DIR}/png.c
@@ -70,6 +71,11 @@ set(ZLIB_SRCS
     ${ZLIB_DIR}/trees.c
     ${ZLIB_DIR}/uncompr.c
     ${ZLIB_DIR}/zutil.c
+)
+
+set(LIBPNG_COMPILE_DEFS
+    PNG_ARM_NEON_OPT=0
+    PNG_INTEL_SSE_OPT=0
 )
 
 # ---------------------------------------------------------------------------
@@ -211,6 +217,7 @@ target_include_directories(pngencoder PRIVATE
     ${ZLIB_DIR}
     ${JNI_ROOT}/include
 )
+target_compile_definitions(pngencoder PRIVATE ${LIBPNG_COMPILE_DEFS})
 target_compile_options(pngencoder PRIVATE -fvisibility=hidden)
 target_link_libraries(pngencoder log)
 target_link_options(pngencoder PRIVATE ${_IMAGEIO_LINK_OPTS})
@@ -228,7 +235,7 @@ add_library(gl SHARED
     ${ZLIB_SRCS}
     ${EXCEPTIONS_C}
 )
-target_compile_definitions(gl PRIVATE ANDROID __ANDROID__)
+target_compile_definitions(gl PRIVATE ANDROID __ANDROID__ ${LIBPNG_COMPILE_DEFS})
 # Ensure unix/MACOSX X11 paths are not taken
 target_compile_options(gl PRIVATE -Uunix -UMACOSX -fvisibility=hidden)
 target_include_directories(gl PRIVATE
