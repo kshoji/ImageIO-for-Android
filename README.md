@@ -24,7 +24,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - **ColorConvertOp**: sRGB→sRGB identity and sRGB→GRAY via `lcmm`
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
   - Soft `fillRect` / `fill(Shape)` on `BufferedImageGraphics2D`; glyph `getOutline` non-empty
-  - `drawString` on `BufferedImage` (outline fill via `FLTextRenderer`) with ink check and ImageView display
+  - `drawString` on `BufferedImage` via `FLTextRenderer` (`TextRenderMode`: default Android Canvas AA; also NONE / 4× SSAA)
   - `drawGlyphVector`, transformed `drawString`, clip intersection, `AttributedCharacterIterator`
 
 See `NOTICE` for third-party license attributions.
@@ -73,7 +73,8 @@ ImageIO.write(img, "png", outputStream);
 
 ## Deferred / known limits
 
-- High-quality text anti-aliasing and `JavaTextRenderer` bitmap blit remain deferred
+- `JavaTextRenderer` bitmap blit remains deferred (outline / Canvas path is the main line)
+- Canvas text mode may differ slightly from FL outline metrics; use `TextRenderMode.NONE` for binary AWT-like fill
 - On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface
 - `:sample` release builds with R8 minify; library ships `consumer-rules.pro` for JNI/SPI keeps

@@ -20,6 +20,7 @@ import jp.kshoji.java.awt.Font;
 import jp.kshoji.java.awt.Graphics2D;
 import jp.kshoji.java.awt.Rectangle;
 import jp.kshoji.java.awt.Shape;
+import jp.kshoji.java.awt.TextRenderMode;
 import jp.kshoji.java.awt.color.CMMException;
 import jp.kshoji.java.awt.color.ColorSpace;
 import jp.kshoji.java.awt.color.ICC_Profile;
@@ -61,7 +62,7 @@ public class MainActivity extends Activity {
 
         TextView drawStringLabel = new TextView(this);
         drawStringLabel.setTextSize(13f);
-        drawStringLabel.setText("Graphics2D.drawString:");
+        drawStringLabel.setText("TextRenderMode (NONE / SSAA_4X / ANDROID_CANVAS):");
         root.addView(drawStringLabel);
 
         ImageView drawStringView = new ImageView(this);
@@ -130,17 +131,29 @@ public class MainActivity extends Activity {
         checkSoftGraphics();
         checkFl();
         checkGlyphOutline();
-        BufferedImage drawStringImage = checkDrawString();
-        showBufferedImage(drawStringView, drawStringImage);
-        ok("G2D drawString -> ImageView displayed "
-                + drawStringImage.getWidth() + "x" + drawStringImage.getHeight());
 
-        BufferedImage c4Image = checkDrawStringExtras();
-        showBufferedImage(c4View, c4Image);
-        ok("G2D C4 extras -> ImageView displayed "
-                + c4Image.getWidth() + "x" + c4Image.getHeight());
-        // Flush C1–C4 results before lcmm (identity translate can SIGSEGV on some builds).
-        text.setText(log.toString());
+        TextRenderMode previousMode = TextRenderMode.getDefault();
+        try {
+            // Geometric / clip regressions expect binary outline fill.
+            TextRenderMode.setDefault(TextRenderMode.NONE);
+            BufferedImage drawStringImage = checkDrawString();
+            ok("G2D drawString (NONE) baseline ok "
+                    + drawStringImage.getWidth() + "x" + drawStringImage.getHeight());
+
+            BufferedImage c4Image = checkDrawStringExtras();
+            showBufferedImage(c4View, c4Image);
+            ok("G2D C4 extras -> ImageView displayed "
+                    + c4Image.getWidth() + "x" + c4Image.getHeight());
+            text.setText(log.toString());
+
+            // Mode comparison (default preference = ANDROID_CANVAS).
+            BufferedImage modesImage = checkTextRenderModes();
+            showBufferedImage(drawStringView, modesImage);
+            ok("TextRenderMode panels -> ImageView displayed "
+                    + modesImage.getWidth() + "x" + modesImage.getHeight());
+        } finally {
+            TextRenderMode.setDefault(previousMode);
+        }
 
         checkLcmm();
         checkColorConvertOp();
@@ -659,8 +672,88 @@ public class MainActivity extends Activity {
                 + " bbox=" + attrInk.bboxString());
 
         g.dispose();
-        ok("G2D C4 extras passed (AA / bitmap blit deferred)");
+        ok("G2D C4 extras passed (text AA modes covered separately)");
         return bi;
+    }
+
+    /**
+     * Compare {@link TextRenderMode} panels: NONE (binary), SSAA_4X, ANDROID_CANVAS.
+     * AA modes must produce mid-tone edge pixels; NONE should stay mostly binary.
+     */
+    private BufferedImage checkTextRenderModes() throws Exception {
+        String family = resolvedFontFamily();
+        Font font = new Font(family, Font.PLAIN, 36);
+        final int panelW = 320;
+        final int panelH = 80;
+        TextRenderMode[] modes = {
+                TextRenderMode.NONE,
+                TextRenderMode.SSAA_4X,
+                TextRenderMode.ANDROID_CANVAS
+        };
+        BufferedImage bi = new BufferedImage(panelW, panelH * modes.length,
+                BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        try {
+            for (int i = 0; i < modes.length; i++) {
+                TextRenderMode.setDefault(modes[i]);
+                int y0 = i * panelH;
+                g.setClip(0, y0, panelW, panelH);
+                g.setColor(Color.WHITE);
+                g.fillRect(0, y0, panelW, panelH);
+                g.setColor(Color.BLACK);
+                g.setFont(font);
+                g.drawString("ImageIO " + modes[i].name(), 12, y0 + 52);
+
+                InkStats dark = countDarkInk(bi, 0, y0, panelW, y0 + panelH);
+                int mid = countMidToneInk(bi, 0, y0, panelW, y0 + panelH);
+                if (dark.count + mid < 40) {
+                    throw new IllegalStateException(
+                            "TextRenderMode " + modes[i] + " ink too sparse dark="
+                                    + dark.count + " mid=" + mid);
+                }
+                if (modes[i] == TextRenderMode.NONE) {
+                    if (mid > dark.count / 2) {
+                        throw new IllegalStateException(
+                                "NONE expected mostly binary ink; mid=" + mid
+                                        + " dark=" + dark.count);
+                    }
+                    ok("TextRenderMode NONE dark=" + dark.count + " mid=" + mid);
+                } else {
+                    if (mid < 8) {
+                        throw new IllegalStateException(
+                                "TextRenderMode " + modes[i]
+                                        + " expected AA mid-tones; mid=" + mid
+                                        + " dark=" + dark.count);
+                    }
+                    ok("TextRenderMode " + modes[i] + " dark=" + dark.count
+                            + " mid=" + mid + " (AA)");
+                }
+            }
+        } finally {
+            g.dispose();
+            TextRenderMode.setDefault(TextRenderMode.ANDROID_CANVAS);
+        }
+        return bi;
+    }
+
+    /** Pixels that are neither near-black nor near-white (AA fringe). */
+    private int countMidToneInk(BufferedImage bi, int x0, int y0, int x1, int y1) {
+        int count = 0;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int rgb = bi.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int gr = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                int max = Math.max(r, Math.max(gr, b));
+                int min = Math.min(r, Math.min(gr, b));
+                // Grayish and between dark and white thresholds
+                if (max - min <= 24 && min >= 0x30 && max <= 0xD0) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private String resolvedFontFamily() {

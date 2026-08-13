@@ -82,4 +82,9 @@ public class BufferedImageGraphics2D extends CommonGraphics2D {
     public WritableRaster getWritableRaster() {
         return bi.getRaster();
     }
+
+    /** Destination image for soft text modes that blit pixels (SSAA / Android Canvas). */
+    public BufferedImage getBufferedImage() {
+        return bi;
+    }
 }

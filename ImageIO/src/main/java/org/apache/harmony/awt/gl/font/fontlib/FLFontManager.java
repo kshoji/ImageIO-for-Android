@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.Hashtable;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.harmony.awt.gl.font.CompositeFont;
 import org.apache.harmony.awt.gl.font.FontManager;
@@ -106,6 +107,51 @@ public class FLFontManager extends FontManager {
             return;
         }
         addFontDirectory(new File(path));
+    }
+
+    /** Absolute TTF/Type1 path keyed by {@code family|style}. */
+    private final ConcurrentHashMap<String, String> fontFileByKey =
+            new ConcurrentHashMap<String, String>();
+
+    private static String fontFileKey(String family, int style) {
+        return family + "|" + style;
+    }
+
+    /**
+     * Absolute path of a registered font file, or {@code null} if unknown.
+     * Used by Android Canvas text mode ({@link jp.kshoji.java.awt.TextRenderMode#ANDROID_CANVAS}).
+     */
+    public String getFontFilePath(String family, int style) {
+        if (family == null) {
+            return null;
+        }
+        String path = fontFileByKey.get(fontFileKey(family, style));
+        if (path != null) {
+            return path;
+        }
+        // Fall back to any style of the same family.
+        for (int s = 0; s <= 3; s++) {
+            path = fontFileByKey.get(fontFileKey(family, s));
+            if (path != null) {
+                return path;
+            }
+        }
+        return null;
+    }
+
+    private void rememberFontFile(Font font, String path) {
+        if (font == null || path == null) {
+            return;
+        }
+        fontFileByKey.put(fontFileKey(font.getName(), font.getStyle()), path);
+        try {
+            FontPeerImpl peer = (FontPeerImpl) font.getPeer();
+            if (peer != null) {
+                peer.setFontFileName(path);
+            }
+        } catch (RuntimeException ignored) {
+            // Peer init may fail for incomplete fonts; path map is enough.
+        }
     }
 
     /** Effective default family after scanning (may differ from {@link #DEFAULT_NAME}). */
@@ -196,6 +242,7 @@ public class FLFontManager extends FontManager {
             newFont = addFont(dir + "/" + strMas[i], type);
             
             if (newFont != null) {
+                rememberFontFile(newFont, dir + "/" + strMas[i]);
                 allFonts.add(newFont);
             }
         }
@@ -499,6 +546,7 @@ public class FLFontManager extends FontManager {
         }
         
         allFonts.add(newFont);
+        rememberFontFile(newFont, path);
         
         allFamilies = getAllFamilies();
         
