@@ -42,6 +42,8 @@ typedef struct {
 ////////////////////
 
 ImageFormat* getImageFormat(JNIEnv* env, jobject jimft);
+/** Pin imageData via GetPrimitiveArrayCritical. Returns 0 on failure. */
+int pinImageFormat(JNIEnv* env, ImageFormat* imft);
 void releaseImageFormat(JNIEnv* env, ImageFormat* imft);
 
 #endif // _Included_NativeImageFormat

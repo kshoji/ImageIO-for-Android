@@ -19,7 +19,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG / GIF / JPEG read → `BufferedImage`
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
-  - **lcmm**: bundled ICC profiles open/close, tag read (identity translate currently skipped on API 36 SIGSEGV)
+  - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
   - **Graphics2D C1**: Soft `fillRect` / `fill(Shape)` ink on `BufferedImageGraphics2D`; glyph `getOutline` non-empty (`"A"` / `"Hello"` / `"あ"`)
   - **Graphics2D C2–C3**: `drawString("ImageIO")` (+ optional `"あいう"`) on `BufferedImage` with dark-pixel ink check; result shown in ImageView; `jtr`/`FLTextRenderer` outline-fill; non-null `FontRenderContext`

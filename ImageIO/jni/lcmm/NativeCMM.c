@@ -366,9 +366,32 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmTransla
 
     cmsHTRANSFORM xform = (cmsHTRANSFORM) ((IDATA)transformHandle);
 
+    if (xform == NULL) {
+      throwNPException(env, "Invalid ICC transform passed to CMM");
+      return;
+    }
+    if (src == NULL || dst == NULL) {
+      throwNPException(env, "NativeImageFormat src/dst is null");
+      return;
+    }
 
     srcFormat = getImageFormat(env, src);
+    if (srcFormat == NULL) {
+      return;
+    }
+
     dstFormat = getImageFormat(env, dst);
+    if (dstFormat == NULL) {
+      releaseImageFormat(env, srcFormat);
+      return;
+    }
+
+    /* Pin after both metadata reads: JNI forbids other JNI between critical gets. */
+    if (!pinImageFormat(env, srcFormat) || !pinImageFormat(env, dstFormat)) {
+      releaseImageFormat(env, srcFormat);
+      releaseImageFormat(env, dstFormat);
+      return;
+    }
 
   // Do we have to copy alpha?
   copyAlpha = srcFormat->alphaOffset >= 0 && dstFormat->alphaOffset >= 0;
