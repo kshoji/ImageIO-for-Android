@@ -13,6 +13,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.text.AttributedString;
 
 import jp.kshoji.java.awt.Color;
 import jp.kshoji.java.awt.Font;
@@ -25,6 +26,7 @@ import jp.kshoji.java.awt.color.ICC_Profile;
 import jp.kshoji.java.awt.font.FontRenderContext;
 import jp.kshoji.java.awt.font.GlyphVector;
 import jp.kshoji.java.awt.font.LineMetrics;
+import jp.kshoji.java.awt.geom.AffineTransform;
 import jp.kshoji.java.awt.geom.GeneralPath;
 import jp.kshoji.java.awt.image.BufferedImage;
 import jp.kshoji.javax.imageio.ImageIO;
@@ -65,6 +67,15 @@ public class MainActivity extends Activity {
         drawStringView.setAdjustViewBounds(true);
         root.addView(drawStringView);
 
+        TextView c4Label = new TextView(this);
+        c4Label.setTextSize(13f);
+        c4Label.setText("Graphics2D C4 (GV / xform / clip / attr):");
+        root.addView(c4Label);
+
+        ImageView c4View = new ImageView(this);
+        c4View.setAdjustViewBounds(true);
+        root.addView(c4View);
+
         TextView jpegLabel = new TextView(this);
         jpegLabel.setTextSize(13f);
         jpegLabel.setText("JPEG sample:");
@@ -77,7 +88,7 @@ public class MainActivity extends Activity {
         setContentView(scroll);
 
         try {
-            runChecks(drawStringView, jpegView, text);
+            runChecks(drawStringView, c4View, jpegView, text);
             text.setText(log.toString());
         } catch (Throwable t) {
             Log.e(TAG, "Sample failed", t);
@@ -92,8 +103,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void runChecks(ImageView drawStringView, ImageView jpegView, TextView text)
-            throws Exception {
+    private void runChecks(ImageView drawStringView, ImageView c4View, ImageView jpegView,
+            TextView text) throws Exception {
         checkLibraries();
 
         BufferedImage png = readAsset("sample.png");
@@ -122,7 +133,12 @@ public class MainActivity extends Activity {
         showBufferedImage(drawStringView, drawStringImage);
         ok("G2D drawString -> ImageView displayed "
                 + drawStringImage.getWidth() + "x" + drawStringImage.getHeight());
-        // Flush C1–C3 results before lcmm (identity translate can SIGSEGV on some builds).
+
+        BufferedImage c4Image = checkDrawStringExtras();
+        showBufferedImage(c4View, c4Image);
+        ok("G2D C4 extras -> ImageView displayed "
+                + c4Image.getWidth() + "x" + c4Image.getHeight());
+        // Flush C1–C4 results before lcmm (identity translate can SIGSEGV on some builds).
         text.setText(log.toString());
 
         checkLcmm();
@@ -387,10 +403,7 @@ public class MainActivity extends Activity {
      * Returned image is shown in an ImageView for visual confirmation.
      */
     private BufferedImage checkDrawString() throws Exception {
-        FontManager fm = FontManager.getInstance();
-        String family = (fm instanceof FLFontManager)
-                ? ((FLFontManager) fm).getResolvedDefaultName()
-                : FontManager.DEFAULT_NAME;
+        String family = resolvedFontFamily();
         // Prefer physical family (avoid logical "Dialog" map failures on Android).
         Font font = new Font(family, Font.PLAIN, 36);
         ok("G2D drawString font family=" + family + " size=" + font.getSize());
@@ -452,6 +465,124 @@ public class MainActivity extends Activity {
 
         ok("G2D drawString sample verification passed");
         return bi;
+    }
+
+    /**
+     * Phase C4: extended soft-text coverage.
+     * Panels: drawGlyphVector | AffineTransform | clip | AttributedCharacterIterator.
+     * AA quality and JavaTextRenderer bitmap path are intentionally not exercised.
+     */
+    private BufferedImage checkDrawStringExtras() throws Exception {
+        String family = resolvedFontFamily();
+        Font font = new Font(family, Font.PLAIN, 28);
+
+        final int panelW = 160;
+        final int panelH = 100;
+        final int w = panelW * 2;
+        final int h = panelH * 2;
+        BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+
+        // --- C4.1 drawGlyphVector (top-left) ---
+        g.setClip(0, 0, panelW, panelH);
+        g.setTransform(new AffineTransform());
+        g.setColor(Color.BLACK);
+        g.setFont(font);
+        GlyphVector gv = font.createGlyphVector(g.getFontRenderContext(), "GV");
+        g.drawGlyphVector(gv, 16, 60);
+        InkStats gvInk = countDarkInk(bi, 0, 0, panelW, panelH);
+        if (gvInk.count < 40) {
+            throw new IllegalStateException(
+                    "drawGlyphVector ink too sparse: " + gvInk.count);
+        }
+        ok("G2D C4 drawGlyphVector darkPixels=" + gvInk.count
+                + " bbox=" + gvInk.bboxString());
+
+        // --- C4.2 scale + rotate (top-right) ---
+        g.setClip(panelW, 0, panelW, panelH);
+        g.setColor(Color.WHITE);
+        g.fillRect(panelW, 0, panelW, panelH);
+        g.setColor(Color.BLACK);
+        g.setFont(font);
+        AffineTransform xform = new AffineTransform();
+        xform.translate(panelW + 40, 55);
+        xform.rotate(Math.toRadians(-25));
+        xform.scale(1.25, 1.25);
+        g.setTransform(xform);
+        g.drawString("XY", 0, 0);
+        g.setTransform(new AffineTransform());
+        InkStats xfInk = countDarkInk(bi, panelW, 0, w, panelH);
+        if (xfInk.count < 30) {
+            throw new IllegalStateException(
+                    "transformed drawString ink too sparse: " + xfInk.count);
+        }
+        ok("G2D C4 AffineTransform drawString darkPixels=" + xfInk.count
+                + " bbox=" + xfInk.bboxString());
+
+        // --- C4.3 clip intersection (bottom-left) ---
+        g.setClip(0, panelH, panelW, panelH);
+        g.setColor(Color.WHITE);
+        g.fillRect(0, panelH, panelW, panelH);
+        // Clip to a narrow window; text is wider so ink must stay inside.
+        final int clipX = 20;
+        final int clipY = panelH + 25;
+        final int clipW = 55;
+        final int clipH = 45;
+        g.setClip(clipX, clipY, clipW, clipH);
+        g.setColor(Color.BLACK);
+        g.setFont(font);
+        g.setTransform(new AffineTransform());
+        g.drawString("CLIPPED", 8, panelH + 55);
+        g.setClip(0, panelH, panelW, panelH);
+
+        InkStats inside = countDarkInk(bi, clipX, clipY, clipX + clipW, clipY + clipH);
+        if (inside.count < 20) {
+            throw new IllegalStateException(
+                    "clipped drawString ink inside clip too sparse: " + inside.count);
+        }
+        // Outside the clip window (still in the bottom-left panel) must stay white.
+        int leaked = countDarkInk(bi, 0, panelH, clipX, panelH + panelH).count
+                + countDarkInk(bi, clipX + clipW, panelH, panelW, panelH + panelH).count
+                + countDarkInk(bi, clipX, panelH, clipX + clipW, clipY).count
+                + countDarkInk(bi, clipX, clipY + clipH, clipX + clipW, panelH + panelH).count;
+        if (leaked > 0) {
+            throw new IllegalStateException(
+                    "clipped drawString leaked outside clip pixels=" + leaked);
+        }
+        ok("G2D C4 clip drawString inside=" + inside.count
+                + " leaked=0 bbox=" + inside.bboxString());
+
+        // --- C4.4 AttributedCharacterIterator (bottom-right) ---
+        g.setClip(panelW, panelH, panelW, panelH);
+        g.setColor(Color.WHITE);
+        g.fillRect(panelW, panelH, panelW, panelH);
+        g.setColor(Color.BLACK);
+        g.setFont(font);
+        g.setTransform(new AffineTransform());
+        AttributedString attr = new AttributedString("Attr");
+        g.drawString(attr.getIterator(), panelW + 16, panelH + 60);
+        InkStats attrInk = countDarkInk(bi, panelW, panelH, w, h);
+        if (attrInk.count < 40) {
+            throw new IllegalStateException(
+                    "AttributedCharacterIterator drawString ink too sparse: "
+                            + attrInk.count);
+        }
+        ok("G2D C4 AttributedCharacterIterator darkPixels=" + attrInk.count
+                + " bbox=" + attrInk.bboxString());
+
+        g.dispose();
+        ok("G2D C4 extras passed (AA / bitmap blit deferred)");
+        return bi;
+    }
+
+    private String resolvedFontFamily() {
+        FontManager fm = FontManager.getInstance();
+        if (fm instanceof FLFontManager) {
+            return ((FLFontManager) fm).getResolvedDefaultName();
+        }
+        return FontManager.DEFAULT_NAME;
     }
 
     private static final class InkStats {
