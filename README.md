@@ -76,7 +76,7 @@ ImageIO.write(img, "png", outputStream);
 - On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface
 - Vendored libpng 1.5.14 / zlib not upgraded
-- Play/ProGuard consumer rules not finalized
+- `:sample` release builds with R8 minify; library ships `consumer-rules.pro` for JNI/SPI keeps
 
 ## Legacy
 
