@@ -32,22 +32,12 @@ typedef enum TAG_DECODER_STATE{
   DECOMPRESS_DESTROYED    
 } DECODER_STATE;
 
+typedef struct tag_gl_decompress_struct gl_decompress_struct;
+
 // Error manager
 typedef struct tag_gl_jpeg_error_mgr{
   struct jpeg_error_mgr base;
-    jmp_buf jmp_buffer;
 } gl_jpeg_error_mgr;
-
-METHODDEF(void) gl_jpeg_error_exit(j_common_ptr cinfo) {
-    gl_jpeg_error_mgr* myerr = (gl_jpeg_error_mgr*) cinfo->err;
-  /*
-    char buffer[JMSG_LENGTH_MAX];
-    (*cinfo->err->format_message)(cinfo, buffer);
-    Print message if needed here
-  */
-  // Now we are skipping errors silently
-    longjmp(myerr->jmp_buffer, 1);
-}
 
 typedef struct tag_jpeg_source_mgr {
   struct jpeg_source_mgr base;
@@ -62,6 +52,31 @@ typedef struct tag_jpeg_source_mgr {
     boolean decoding_done;
     boolean do_progressive;
 } gl_jpeg_source_mgr;
+
+typedef struct tag_gl_decompress_struct {
+  // arm64 setjmp requires 16-byte alignment; keep first in the struct
+  jmp_buf jmp_buffer __attribute__((aligned(16)));
+  struct jpeg_decompress_struct decompress;
+    gl_jpeg_error_mgr   errorMgr;
+    gl_jpeg_source_mgr  srcMgr;
+  DECODER_STATE       decoderState;
+
+  // Pointer to output buffer
+  JSAMPARRAY outBuffer;
+  int outBufferSize;
+  size_t scanlineSize;
+  int maxScanlines;
+} gl_decompress_struct;
+
+METHODDEF(void) gl_jpeg_error_exit(j_common_ptr cinfo) {
+    gl_decompress_struct* glDecompress =
+        (gl_decompress_struct*) cinfo->client_data;
+    if (glDecompress == NULL) {
+        /* Avoid longjmp into an unknown buffer if client_data was cleared. */
+        return;
+    }
+    longjmp(glDecompress->jmp_buffer, 1);
+}
 
 METHODDEF(void) gl_jpeg_dummy_decompress(j_decompress_ptr cinfo) {}
 
@@ -145,22 +160,10 @@ GLOBAL(boolean) gl_jpeg_init_source_mgr(j_decompress_ptr cinfo, int bufferSize) 
   return TRUE;
 }
 
-typedef struct tag_gl_decompress_struct {
-  struct jpeg_decompress_struct decompress;
-    gl_jpeg_error_mgr   errorMgr;
-    gl_jpeg_source_mgr  srcMgr;
-  DECODER_STATE       decoderState;
-
-  // Pointer to output buffer
-  JSAMPARRAY outBuffer;
-  int outBufferSize;
-  size_t scanlineSize;
-  int maxScanlines;
-} gl_decompress_struct;
 
 GLOBAL(void) gl_decompress_struct_destroy(gl_decompress_struct* glDecompress);
 
-void outOfMemory(JNIEnv *env, jobject obj, gl_decompress_struct *glDecompress) {
+void outOfMemory(JNIEnv *env, jobject obj, gl_decompress_struct *glDecompress, const char *detail) {
   if(glDecompress) {
     gl_decompress_struct_destroy(glDecompress);
     free(glDecompress);
@@ -169,14 +172,14 @@ void outOfMemory(JNIEnv *env, jobject obj, gl_decompress_struct *glDecompress) {
   (*env)->SetIntField(env, obj, img_JPEG_bytesConsumedID, -1);
     (*env)->SetLongField(env, obj, img_JPEG_hNativeDecoderID, 0);
 
-  throwNewExceptionByName(env, "java/lang/OutOfMemoryError", "Out of memory");
+  throwNewExceptionByName(env, "java/lang/OutOfMemoryError", detail ? detail : "Out of memory");
 }
 
 GLOBAL(void) gl_decompress_struct_init(gl_decompress_struct** glDecompressPtr, int bufferSize) {
   gl_decompress_struct* glDecompress = *glDecompressPtr;
 
   if(glDecompress == NULL) { // Allocate new decompress struct
-    glDecompress = malloc(sizeof(gl_decompress_struct));
+    glDecompress = calloc(1, sizeof(gl_decompress_struct));
     
     if(!glDecompress) // Out of memory
       return;
@@ -187,12 +190,22 @@ GLOBAL(void) gl_decompress_struct_init(gl_decompress_struct** glDecompressPtr, i
   // Clear standard jpeg decompress struct
   memset(&(glDecompress->decompress), 0, sizeof(glDecompress->decompress));
 
-  // Set up error manager
+  // Set up error manager before any libjpeg call that may longjmp
   glDecompress->decompress.err = jpeg_std_error(&(glDecompress->errorMgr.base));
   glDecompress->errorMgr.base.error_exit = gl_jpeg_error_exit;
 
+  if(setjmp(glDecompress->jmp_buffer)) {
+    free(glDecompress);
+    *glDecompressPtr = NULL;
+    return;
+  }
+
   // Init jpeg decompress struct
     jpeg_create_decompress(&glDecompress->decompress);
+  // jpeg_create_decompress clears the struct; restore error routing hooks
+  glDecompress->decompress.err = jpeg_std_error(&(glDecompress->errorMgr.base));
+  glDecompress->errorMgr.base.error_exit = gl_jpeg_error_exit;
+  glDecompress->decompress.client_data = glDecompress;
 
   // Set up source manager
   glDecompress->decompress.src = &(glDecompress->srcMgr.base);
@@ -326,7 +339,7 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
   if(glDecompress == NULL) {
     gl_decompress_struct_init(&glDecompress, bytesInBuffer);
     if(glDecompress == NULL) { // Out of memory
-      outOfMemory(env, obj, NULL);
+      outOfMemory(env, obj, NULL, "jpeg init failed");
       return 0;
     }
   }
@@ -338,10 +351,12 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
     RETURN_JAVA_ARRAY;
     }
 
-  if(setjmp(glDecompress->errorMgr.jmp_buffer)) {
-        // this is fatal
+  if(setjmp(glDecompress->jmp_buffer)) {
+        // this is fatal — drop the native decoder; do not longjmp again after free
+    gl_decompress_struct_destroy(glDecompress);
+    free(glDecompress);
     (*env)->SetIntField(env, obj, img_JPEG_bytesConsumedID, -1);
-        (*env)->SetLongField(env, obj, img_JPEG_hNativeDecoderID, 0);
+    (*env)->SetLongField(env, obj, img_JPEG_hNativeDecoderID, 0);
     RETURN_JAVA_ARRAY;
     }
 
@@ -358,7 +373,7 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
         freeInJpegBuffer = 
           glDecompress->srcMgr.buffer_size - glDecompress->srcMgr.valid_buffer_length;
       } else {
-        outOfMemory(env, obj, glDecompress);
+        outOfMemory(env, obj, glDecompress, "jpeg buffer realloc failed");
         return 0;
       }
     }
@@ -433,13 +448,12 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
         // setup image sizes
         jpeg_calc_output_dimensions( &glDecompress->decompress );
 
-    // Accept 2 output color spaces: GRAY and RGB. 
-    // Alpha channel will be probably supported in the future...
+    // Accept 2 output color spaces: GRAY and RGB.
         if (glDecompress->decompress.out_color_space != JCS_GRAYSCALE) {
             glDecompress->decompress.out_color_space = JCS_RGB;
-      glDecompress->scanlineSize = glDecompress->decompress.image_width * 3;
+      glDecompress->scanlineSize = glDecompress->decompress.output_width * 3;
     } else {
-      glDecompress->scanlineSize = glDecompress->decompress.image_width;
+      glDecompress->scanlineSize = glDecompress->decompress.output_width;
     }
 
     // Pass output color space to java 
@@ -452,34 +466,49 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
         glDecompress->decompress.quantize_colors = FALSE;
         glDecompress->decompress.dct_method = JDCT_FASTEST;
 
-        // false: IO suspension
+        // false: IO suspension — only allocate output buffers once start succeeds
         if(jpeg_start_decompress(&glDecompress->decompress)) {
             glDecompress->decoderState =
         glDecompress->srcMgr.do_progressive ? DECOMPRESS_STARTED : DO_OUTPUT_SCAN;
+
+            if (glDecompress->outBuffer == NULL) {
+              if (glDecompress->scanlineSize == 0) {
+                outOfMemory(env, obj, glDecompress, "jpeg invalid scanline size");
+                return 0;
+              }
+              glDecompress->maxScanlines =
+                  MAX((int)(MAX_BUFFER / glDecompress->scanlineSize), 1);
+              if (glDecompress->decompress.output_height > 0 &&
+                  glDecompress->maxScanlines >
+                      (int)glDecompress->decompress.output_height) {
+                glDecompress->maxScanlines =
+                    (int)glDecompress->decompress.output_height;
+              }
+              glDecompress->outBufferSize = glDecompress->maxScanlines;
+
+              glDecompress->outBuffer =
+                  malloc(glDecompress->outBufferSize * sizeof(JSAMPROW));
+              if (!glDecompress->outBuffer) {
+                outOfMemory(env, obj, glDecompress, "jpeg outBuffer ptrs failed");
+                return 0;
+              }
+
+              for (i = 0; i < glDecompress->outBufferSize; i++) {
+                if (!(glDecompress->outBuffer[i] =
+                          malloc(glDecompress->scanlineSize))) {
+                  if (i == 0) {
+                    free(glDecompress->outBuffer);
+                    glDecompress->outBuffer = NULL;
+                    outOfMemory(env, obj, glDecompress,
+                                "jpeg scanline buffer failed");
+                    return 0;
+                  }
+                  glDecompress->maxScanlines = glDecompress->outBufferSize = i;
+                  break;
+                }
+              }
+            }
         }
-
-    // Calculate output buffer size and allocate memory for it
-    glDecompress->maxScanlines = MAX((int)(MAX_BUFFER / glDecompress->scanlineSize), 1);
-    glDecompress->outBufferSize = glDecompress->maxScanlines; // * glDecompress->scanlineSize;    
-
-    glDecompress->outBuffer = malloc(glDecompress->outBufferSize * sizeof(JSAMPROW));
-    if(!glDecompress->outBuffer) { // Out of memory
-      outOfMemory(env, obj, glDecompress);
-      return 0;
-    }
-
-    for(i = 0; i < glDecompress->outBufferSize; i++) {
-      if(!(glDecompress->outBuffer[i] = malloc(glDecompress->scanlineSize))) {
-        if(i == 0) { // Cannot allocate buffer for one scanline
-          free(glDecompress->outBuffer);
-          outOfMemory(env, obj, glDecompress);
-          return 0;
-        } else { // Proceed with smaller buffer
-          glDecompress->maxScanlines = glDecompress->outBufferSize = i - 1;
-          break;
-        }
-      }
-    }
     }
 
     if(glDecompress->decoderState == DECOMPRESS_STARTED) {
@@ -539,15 +568,15 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
         (*env)->SetIntField(env, obj, img_JPEG_currScanlineID, glDecompress->decompress.output_scanline);
     
     // Create java array and fill it with data
-    lengthPixels = completed_scanlines * glDecompress->decompress.image_width;
+    lengthPixels = completed_scanlines * glDecompress->decompress.output_width;
     if(glDecompress->decompress.out_color_space == JCS_GRAYSCALE) {
       unsigned char *outputBuffer;
       int i, offset;
       byteOut = (*env)->NewByteArray(env, lengthPixels);
       outputBuffer = (unsigned char*) (*env)->GetPrimitiveArrayCritical(env, byteOut, 0);
-      for(i=0, offset=0; i<completed_scanlines;i++, offset+=glDecompress->decompress.image_width) {
+      for(i=0, offset=0; i<completed_scanlines;i++, offset+=glDecompress->decompress.output_width) {
         JSAMPROW outBufferPtr = glDecompress->outBuffer[i];
-        memcpy(outputBuffer+offset, outBufferPtr, glDecompress->decompress.image_width);
+        memcpy(outputBuffer+offset, outBufferPtr, glDecompress->decompress.output_width);
       }
       (*env)->ReleasePrimitiveArrayCritical(env, byteOut, outputBuffer, 0);
     } else { // JCS_RGB
@@ -556,9 +585,9 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_image_JpegDecoder_decod
       intOut = (*env)->NewIntArray(env, lengthPixels);
       outputBuffer = (unsigned char*)(*env)->GetPrimitiveArrayCritical(env, intOut, 0);
       // Expand 24->32 bpp for each scanline.
-      for(i=0, offset=0; i<completed_scanlines;i++, offset+=glDecompress->decompress.image_width*4/*sizeof java integer*/) {
+      for(i=0, offset=0; i<completed_scanlines;i++, offset+=glDecompress->decompress.output_width*4/*sizeof java integer*/) {
         JSAMPROW outBufferPtr = glDecompress->outBuffer[i];
-        toIntRGB(outBufferPtr, outputBuffer + offset, glDecompress->decompress.image_width);
+        toIntRGB(outBufferPtr, outputBuffer + offset, glDecompress->decompress.output_width);
       }
       (*env)->ReleasePrimitiveArrayCritical(env, intOut, outputBuffer, 0);
     }

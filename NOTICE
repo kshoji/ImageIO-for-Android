@@ -1,0 +1,23 @@
+Apache Harmony ImageIO / soft AWT port for Android
+Copyright and licenses for third-party components:
+
+----------------------------------------------------------------------
+libjpeg-turbo (ImageIO/jni/third_party/libjpeg-turbo)
+----------------------------------------------------------------------
+This software is based in part on the work of the Independent JPEG Group.
+
+libjpeg-turbo is covered by the IJG License, the Modified (3-clause) BSD
+License, and the zlib License. See:
+  ImageIO/jni/third_party/libjpeg-turbo/LICENSE.md
+  ImageIO/jni/third_party/libjpeg-turbo/README.ijg
+
+This project links only the libjpeg API (static jpeg-static); it does not
+ship the TurboJPEG API library.
+
+----------------------------------------------------------------------
+Other vendored components
+----------------------------------------------------------------------
+- libpng / zlib under ImageIO/jni/pngencoder/ (see their LICENSE files)
+- Little CMS under ImageIO/jni/lcms/
+- Legacy jpeg-6b under ImageIO/jni/gl/JPEGDecoder/jpeg-6b/ is retained for
+  reference but is not linked by the current build

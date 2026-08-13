@@ -1,14 +1,77 @@
-ImageIO-for-Android
-===================
+# ImageIO-for-Android
 
-ImageIO porting for Android platform
+Apache Harmony ImageIO / soft AWT port for Android.
 
-**Under the development. Not working yet.**
+This software is based in part on the work of the Independent JPEG Group
+(via [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)).
 
-Current status(Known issues)
-----
+## Status
 
-* The `libgl.so` library compilation is still failing. 
-    * PngDecoder, GifDecoder, and Surface (including BufferedImage) instance can't be created. (`UnsatisfiedLinkError` will be thrown.)
-* Android can't use the custom package starts with `javax.*`.
-    * The whole package name must be changed, like `jp.kshoji.javax.*`.
+Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
+
+- Native: `gl` (X11-free), `jpegdecoder`, `jpegencoder`, `pngencoder`, `lcmm`, `FL`
+- JPEG codec: **libjpeg-turbo 3.0.4** (static `jpeg-static`, libjpeg API)
+- Java packages renamed:
+  - `javax.imageio.*` → `jp.kshoji.javax.imageio.*`
+  - `java.awt.*` → `jp.kshoji.java.awt.*`
+- Sample app (`:sample`) verifies:
+  - `System.loadLibrary` for all listed `.so` files
+  - PNG / GIF / JPEG read → `BufferedImage`
+  - PNG and JPEG write/read roundtrip via `ImageIO`
+  - `BufferedImage` → Android `Bitmap` display
+
+See `NOTICE` for third-party license attributions.
+
+## Requirements
+
+- JDK 17+
+- Android SDK with Platform 35, Build-Tools, CMake 3.22.1+, NDK 27+
+- Gradle 8.9+ (or open in Android Studio)
+
+This repo’s `local.properties` may point at a project-local SDK under `.tools/` (gitignored). Override `sdk.dir` for your machine.
+
+## Build
+
+```bash
+# from repository root
+./gradlew :imageio:assembleDebug :sample:assembleDebug
+# or with a local Gradle install if the wrapper is not present:
+gradle :imageio:assembleDebug :sample:assembleDebug
+```
+
+Install sample:
+
+```bash
+./gradlew :sample:installDebug
+adb shell am start -n jp.kshoji.imageio.sample/.MainActivity
+adb logcat -s ImageIOSample:I
+```
+
+## Modules
+
+| Module | Role |
+|--------|------|
+| `:imageio` | Android library AAR + JNI (`ImageIO/`) |
+| `:sample` | Minimal Activity that exercises ImageIO |
+
+## API usage
+
+```java
+import jp.kshoji.javax.imageio.ImageIO;
+import jp.kshoji.java.awt.image.BufferedImage;
+
+BufferedImage img = ImageIO.read(inputStream);
+ImageIO.write(img, "png", outputStream);
+```
+
+## Deferred / known limits
+
+- `lcmm` / `FL` linked but not functionally verified — follow-up steps: [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
+- No X11 / windowing AWT surface
+- Vendored libpng 1.5.14 / zlib not upgraded
+- Play/ProGuard consumer rules not finalized
+
+## Legacy
+
+Old Ant / `ndk-build` files remain under `ImageIO/` for reference (`project.properties`, `jni/Android.mk`). Prefer Gradle + `jni/CMakeLists.txt`.
+The tree still contains unused jpeg-6b sources under `ImageIO/jni/gl/JPEGDecoder/jpeg-6b/`; the build links libjpeg-turbo instead.

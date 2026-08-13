@@ -33,7 +33,7 @@
 
 typedef struct {
     struct jpeg_error_mgr base;
-    jmp_buf jmp_buffer;
+    jmp_buf jmp_buffer __attribute__((aligned(16)));
 } enc_error_mgr, * enc_error_mgr_ptr;
 
 typedef struct {
@@ -213,9 +213,17 @@ GLOBAL(struct jpeg_compress_struct *) ios_create_compress(JNIEnv *env) {
     cinfo->err = jpeg_std_error(&(err_mgr->base));
     err_mgr->base.error_exit = ios_jpeg_error_exit;
 
-
-    //-- TODO setjmp before every call to libjpeg
+    if (setjmp(err_mgr->jmp_buffer)) {
+        free(err_mgr);
+        free(cinfo);
+        throwNewExceptionByName(env, "jp/kshoji/javax/imageio/IIOException",
+                                "jpeg_create_compress failed");
+        return 0;
+    }
     jpeg_create_compress(cinfo);
+    /* jpeg_create_compress preserves err; re-assert custom exit hook */
+    cinfo->err = jpeg_std_error(&(err_mgr->base));
+    err_mgr->base.error_exit = ios_jpeg_error_exit;
 
     dest_mgr = malloc(sizeof(struct jpeg_destination_mgr));
     if (!dest_mgr) {
@@ -372,7 +380,7 @@ Java_org_apache_harmony_x_imageio_plugins_jpeg_JPEGImageWriter_encode(JNIEnv *en
         if (!(*env)->ExceptionOccurred(env)) {
             char msg_buffer[JMSG_LENGTH_MAX];
             cinfo->err->format_message((j_common_ptr)cinfo, msg_buffer);
-            throwNewExceptionByName(env, "javax/imageio/IIOException",
+            throwNewExceptionByName(env, "jp/kshoji/javax/imageio/IIOException",
                                     msg_buffer);
         }
         if (row_pointer) {
