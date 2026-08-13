@@ -46,10 +46,15 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_font_fontlib_FLFontManager
 //#endif 
 
 
-    fontClass = env->FindClass("java/awt/Font");
-    outlineClass = env->FindClass("org/apache/harmony/awt/gl/font/fontlib/FLOutline");    
+    jclass localFontClass = env->FindClass("jp/kshoji/java/awt/Font");
+    jclass localOutlineClass = env->FindClass("org/apache/harmony/awt/gl/font/fontlib/FLOutline");
+    if (localFontClass == NULL || localOutlineClass == NULL) {
+        return;
+    }
+    fontClass = (jclass) env->NewGlobalRef(localFontClass);
+    outlineClass = (jclass) env->NewGlobalRef(localOutlineClass);
     fontConstructor = env->GetMethodID(fontClass, "<init>", "(Ljava/lang/String;II)V");
-    setOutline = env->GetMethodID(outlineClass, "setOutline", "([B[F)V");    
+    setOutline = env->GetMethodID(outlineClass, "setOutline", "([B[F)V");
 }
 
 /*
@@ -64,7 +69,14 @@ JNIEXPORT jobjectArray JNICALL Java_org_apache_harmony_awt_gl_font_fontlib_FLFon
 
     if (Environment::_length == 0) return NULL;
 
-    fontClass = env->FindClass("java/awt/Font");
+    if (fontClass == NULL) {
+        jclass localFontClass = env->FindClass("jp/kshoji/java/awt/Font");
+        if (localFontClass == NULL) {
+            return NULL;
+        }
+        fontClass = (jclass) env->NewGlobalRef(localFontClass);
+        fontConstructor = env->GetMethodID(fontClass, "<init>", "(Ljava/lang/String;II)V");
+    }
 
     jobjectArray fonts = env->NewObjectArray(Environment::_length, fontClass, NULL );
 
@@ -100,7 +112,17 @@ JNIEXPORT jobject JNICALL Java_org_apache_harmony_awt_gl_font_fontlib_FLFontMana
 
     jboolean iscopy;
 
-    fontClass = env->FindClass("java/awt/Font");
+    if (fontClass == NULL || fontConstructor == NULL) {
+        jclass localFontClass = env->FindClass("jp/kshoji/java/awt/Font");
+        if (localFontClass == NULL) {
+            return NULL;
+        }
+        fontClass = (jclass) env->NewGlobalRef(localFontClass);
+        fontConstructor = env->GetMethodID(fontClass, "<init>", "(Ljava/lang/String;II)V");
+        if (fontConstructor == NULL) {
+            return NULL;
+        }
+    }
 
 	fchar *nativePath = (fchar *)(env->GetStringUTFChars(fontPath, &iscopy));
     

@@ -20,6 +20,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
   - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
+  - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
 
 See `NOTICE` for third-party license attributions.
 
@@ -68,7 +69,7 @@ ImageIO.write(img, "png", outputStream);
 ## Deferred / known limits
 
 - `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered — see [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
-- `FL` linked but not functionally verified — follow-up: same doc (Phase B)
+- `FL` functionally verified in `:sample` (Android font path scan, Font peer, metrics / `canDisplay`). Full `Graphics2D.drawString` pipeline not covered — same doc
 - No X11 / windowing AWT surface
 - Vendored libpng 1.5.14 / zlib not upgraded
 - Play/ProGuard consumer rules not finalized

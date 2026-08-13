@@ -36,43 +36,142 @@ import org.apache.harmony.awt.internal.nls.Messages;
 
 public class FLFontManager extends FontManager {
     
-    private List<Font> allFonts = new ArrayList<Font>(); 
+    /** System property: colon- or semicolon-separated extra font directories. */
+    public static final String FONTS_DIRS_PROPERTY = "jp.kshoji.java.awt.fonts.dirs"; //$NON-NLS-1$
+
+    private static final String[] ANDROID_FONT_DIRS = {
+            "/system/fonts",
+            "/system/font",
+            "/system/fonts/truetype"
+    };
+
+    private static final String[] DEFAULT_FONT_CANDIDATES = {
+            DEFAULT_NAME,
+            "Roboto",
+            "Noto Sans",
+            "Droid Sans",
+            "sans-serif",
+            "DejaVu Sans"
+    };
+
+    private List<Font> allFonts = new ArrayList<Font>();
+
+    /** Family used when DEFAULT_NAME is missing from scanned fonts. */
+    private String resolvedDefaultName = DEFAULT_NAME;
     
     static {
         org.apache.harmony.awt.Utils.loadLibrary("FL");
     }
 
     public FLFontManager() {
-        AccessController.doPrivileged(new PrivilegedAction<Object>() {
-            public Object run() {
-                Runtime.getRuntime().addShutdownHook(new DisposeNativeHook());
-                return null;
-            }
-        });
+        try {
+            AccessController.doPrivileged(new PrivilegedAction<Object>() {
+                public Object run() {
+                    Runtime.getRuntime().addShutdownHook(new DisposeNativeHook());
+                    return null;
+                }
+            });
+        } catch (Throwable t) {
+            // Android rarely runs shutdown hooks; registration failure must not block fonts.
+        }
 
         initManager();
-        
-        addPath(new File(org.apache.harmony.awt.Utils.getSystemProperty("java.home") + "/lib/fonts/"));
-        // TODO this doesn't seem very portable - perhaps we should check WINDIR
-        addPath(new File("C:\\WINNT\\Fonts"));
-        addPath(new File("/usr/X11R6/lib/X11/fonts/Type1/"));
-        addPath(new File("/usr/X11R6/lib/X11/fonts/truetype/"));
-        
+
+        addConfiguredFontDirectories();
+
         Font[] nativeFonts = getAllFontsNative();
         
         if (nativeFonts != null)
         for(int i = 0; i < nativeFonts.length; i ++) {
             allFonts.add(nativeFonts[i]);
         }
-        
+
+        resolveDefaultFontName();
         allFamilies = getAllFamilies();
+    }
+
+    /**
+     * Registers TTF/Type1 fonts under {@code path} if readable.
+     * Safe to call after construction (e.g. app filesDir/fonts).
+     */
+    public synchronized void addFontDirectory(File path) {
+        addPath(path);
+        resolveDefaultFontName();
+        allFamilies = null;
+        allFamilies = getAllFamilies();
+    }
+
+    public synchronized void addFontDirectory(String path) {
+        if (path == null || path.length() == 0) {
+            return;
+        }
+        addFontDirectory(new File(path));
+    }
+
+    /** Effective default family after scanning (may differ from {@link #DEFAULT_NAME}). */
+    public String getResolvedDefaultName() {
+        return resolvedDefaultName;
+    }
+
+    private void addConfiguredFontDirectories() {
+        // Property first so apps can prepend preferred dirs before system scan.
+        String extra = org.apache.harmony.awt.Utils.getSystemProperty(FONTS_DIRS_PROPERTY);
+        if (extra != null && extra.length() > 0) {
+            String[] dirs = extra.split("[:;]");
+            for (int i = 0; i < dirs.length; i++) {
+                String dir = dirs[i].trim();
+                if (dir.length() > 0) {
+                    addPath(new File(dir));
+                }
+            }
+        }
+
+        for (int i = 0; i < ANDROID_FONT_DIRS.length; i++) {
+            addPath(new File(ANDROID_FONT_DIRS[i]));
+        }
+
+        // Desktop / legacy paths (no-op when missing)
+        String javaHome = org.apache.harmony.awt.Utils.getSystemProperty("java.home");
+        if (javaHome != null) {
+            addPath(new File(javaHome + "/lib/fonts/"));
+        }
+        addPath(new File("C:\\WINNT\\Fonts"));
+        addPath(new File("/usr/X11R6/lib/X11/fonts/Type1/"));
+        addPath(new File("/usr/X11R6/lib/X11/fonts/truetype/"));
+    }
+
+    private void resolveDefaultFontName() {
+        for (int i = 0; i < DEFAULT_FONT_CANDIDATES.length; i++) {
+            String candidate = DEFAULT_FONT_CANDIDATES[i];
+            if (isFamilyRegistered(candidate)) {
+                resolvedDefaultName = candidate;
+                return;
+            }
+        }
+        if (!allFonts.isEmpty()) {
+            resolvedDefaultName = allFonts.get(0).getName();
+        } else {
+            resolvedDefaultName = DEFAULT_NAME;
+        }
+    }
+
+    private boolean isFamilyRegistered(String family) {
+        for (Font font : allFonts) {
+            if (font.getName().equalsIgnoreCase(family)) {
+                return true;
+            }
+        }
+        return false;
     }
     
     class FLFilenameFilter implements FilenameFilter {
 
-        public boolean accept(File dir, String str) {     
-            String suffix = str.substring(str.length() - 3).toLowerCase();
-            return suffix.equals("pfb") || suffix.equals("pfa") || suffix.equals("ttf");
+        public boolean accept(File dir, String str) {
+            if (str == null) {
+                return false;
+            }
+            String lower = str.toLowerCase();
+            return lower.endsWith(".pfb") || lower.endsWith(".pfa") || lower.endsWith(".ttf");
         }
         
     }
@@ -80,17 +179,21 @@ public class FLFontManager extends FontManager {
     FilenameFilter filter = new FLFilenameFilter();
     
     private void addPath(File path){
-        if (!path.canRead() || !path.isDirectory()) return;
+        if (path == null || !path.canRead() || !path.isDirectory()) return;
         
         String[] strMas = path.list(filter);
+        if (strMas == null) {
+            return;
+        }
         
         String dir = path.getAbsolutePath();
         
         Font newFont;
         
         for (int i = 0; i < strMas.length; i++) {
-            String str = strMas[i].substring(strMas[i].length() - 3).toLowerCase();
-            newFont = addFont(dir + "/" + strMas[i], str.equals("ttf") ? Font.TRUETYPE_FONT : Font.TYPE1_FONT);
+            String lower = strMas[i].toLowerCase();
+            int type = lower.endsWith(".ttf") ? Font.TRUETYPE_FONT : Font.TYPE1_FONT;
+            newFont = addFont(dir + "/" + strMas[i], type);
             
             if (newFont != null) {
                 allFonts.add(newFont);
@@ -100,22 +203,23 @@ public class FLFontManager extends FontManager {
 
     @Override
     public FontPeer createPhysicalFontPeer(String name, int style, int size) {
-        FontPeerImpl peer = null;        
+        FontPeerImpl peer = null;
+        String fallback = resolvedDefaultName;
         
-        if (isFontExistInList(name, style)){         
+        if (isFontExistInList(name, style) || isFamilyRegistered(name)){         
             try {
                 peer = new FLFontPeer(name, style, size);
                 
                 peer.setFamily(name);
             } catch(NullPointerException e) {
-                peer = new FLFontPeer(DEFAULT_NAME, style, size);
+                peer = new FLFontPeer(fallback, style, size);
                 
-                peer.setFamily(DEFAULT_NAME);
+                peer.setFamily(fallback);
             }
         } else {
-            peer = new FLFontPeer(DEFAULT_NAME, style, size);
+            peer = new FLFontPeer(fallback, style, size);
             
-            peer.setFamily(DEFAULT_NAME);
+            peer.setFamily(fallback);
         }
         
         return peer;
@@ -133,8 +237,7 @@ public class FLFontManager extends FontManager {
 
     @Override
     public FontPeer createDefaultFont(int style, int size) {
-        //return getFontPeer(DIALOG_NAME, style, size);
-        return createPhysicalFontPeer(DEFAULT_NAME, style, size);
+        return createPhysicalFontPeer(resolvedDefaultName, style, size);
     }
     
     /**
@@ -476,7 +579,7 @@ public class FLFontManager extends FontManager {
     public FontPeer getDefaultFont(int style, int size){
         
         FontPeer peer = null;
-        String key = DEFAULT_NAME.concat(String.valueOf(style)).
+        String key = resolvedDefaultName.concat(String.valueOf(style)).
                     concat(String.valueOf(size));
         
         HashMapReference hmr   = fontsTable.get(key);
@@ -487,9 +590,9 @@ public class FLFontManager extends FontManager {
         if (peer == null) {
             peer = createDefaultFont(style, size);
             
-            ((FontPeerImpl)peer).setFamily(DEFAULT_NAME);
-            ((FontPeerImpl)peer).setPSName(DEFAULT_NAME);
-            ((FontPeerImpl)peer).setFontName(DEFAULT_NAME);
+            ((FontPeerImpl)peer).setFamily(resolvedDefaultName);
+            ((FontPeerImpl)peer).setPSName(resolvedDefaultName);
+            ((FontPeerImpl)peer).setFontName(resolvedDefaultName);
 
             fontsTable.put(key, new HashMapReference(key, peer, queue));
         }

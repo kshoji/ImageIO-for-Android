@@ -52,7 +52,12 @@ public abstract class FontManager {
      */
     public String[] allFamilies;
 
-    public static final String DEFAULT_NAME = IS_FONTLIB ? "DejaVu Sans" : "Default"; /* Default font name */ //$NON-NLS-1$
+    /**
+     * Default physical font family for fontlib path.
+     * Android typically ships Roboto under {@code /system/fonts}; override via
+     * {@code jp.kshoji.java.awt.fonts.dirs} / {@link org.apache.harmony.awt.gl.font.fontlib.FLFontManager#addFontDirectory}.
+     */
+    public static final String DEFAULT_NAME = IS_FONTLIB ? "Roboto" : "Default"; /* Default font name */ //$NON-NLS-1$
     public static final String DIALOG_NAME = "Dialog";  /* Dialog font name */ //$NON-NLS-1$
 
     /**

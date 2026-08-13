@@ -11,16 +11,22 @@ import android.widget.TextView;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 
+import jp.kshoji.java.awt.Font;
 import jp.kshoji.java.awt.color.CMMException;
 import jp.kshoji.java.awt.color.ColorSpace;
 import jp.kshoji.java.awt.color.ICC_Profile;
+import jp.kshoji.java.awt.font.FontRenderContext;
+import jp.kshoji.java.awt.font.LineMetrics;
 import jp.kshoji.java.awt.image.BufferedImage;
 import jp.kshoji.javax.imageio.ImageIO;
 
 import org.apache.harmony.awt.gl.color.ColorConverter;
 import org.apache.harmony.awt.gl.color.ICC_Transform;
+import org.apache.harmony.awt.gl.font.FontManager;
+import org.apache.harmony.awt.gl.font.fontlib.FLFontManager;
 
 public class MainActivity extends Activity {
     private static final String TAG = "ImageIOSample";
@@ -29,6 +35,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Must be set before FontManager / FLFontManager is first loaded.
+        System.setProperty("jp.kshoji.java.awt.fontlib", "true");
+        System.setProperty("jp.kshoji.java.awt.fonts.dirs", "/system/fonts:/system/font");
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
@@ -84,6 +94,7 @@ public class MainActivity extends Activity {
                 + roundtripJpeg.getHeight());
 
         checkLcmm();
+        checkFl();
 
         // Show JPEG on screen via ARGB ints
         int w = jpeg.getWidth();
@@ -163,6 +174,83 @@ public class MainActivity extends Activity {
             throw new IllegalStateException("invalid ICC data did not throw");
         }
         ok("lcmm invalid profile rejected");
+    }
+
+    /**
+     * Phase B (FL): enumerate Android TTFs, create Font, canDisplay / line metrics.
+     */
+    private void checkFl() throws Exception {
+        if (!FontManager.IS_FONTLIB) {
+            throw new IllegalStateException("IS_FONTLIB is false; expected FLFontManager path");
+        }
+        ok("FL IS_FONTLIB=true");
+
+        FontManager fm = FontManager.getInstance();
+        if (!(fm instanceof FLFontManager)) {
+            throw new IllegalStateException("FontManager is " + fm.getClass().getName()
+                    + ", expected FLFontManager");
+        }
+        FLFontManager fl = (FLFontManager) fm;
+
+        // Prefer system fonts; also accept app-local fallback dir if present.
+        File appFonts = new File(getFilesDir(), "fonts");
+        if (appFonts.isDirectory()) {
+            fl.addFontDirectory(appFonts);
+        }
+
+        Font[] fonts = fl.getAllFonts();
+        if (fonts == null || fonts.length == 0) {
+            throw new IllegalStateException(
+                    "No fonts registered from Android paths; check /system/fonts access");
+        }
+        ok("FL getAllFonts count=" + fonts.length
+                + " first=" + fonts[0].getName() + " style=" + fonts[0].getStyle());
+
+        String[] families = fl.getAllFamilies();
+        if (families == null || families.length == 0) {
+            throw new IllegalStateException("getAllFamilies returned empty");
+        }
+        ok("FL getAllFamilies count=" + families.length
+                + " default=" + fl.getResolvedDefaultName());
+
+        String family = fl.getResolvedDefaultName();
+        Font font = new Font(family, Font.PLAIN, 24);
+        ok("FL Font created name=" + font.getName() + " size=" + font.getSize());
+
+        boolean latin = font.canDisplay('A');
+        if (!latin) {
+            throw new IllegalStateException("canDisplay('A') was false for " + family);
+        }
+        ok("FL canDisplay('A')=" + latin
+                + " canDisplay('あ')=" + font.canDisplay('あ'));
+
+        LineMetrics metrics = font.getLineMetrics("Ag", new FontRenderContext(null, true, true));
+        float ascent = metrics.getAscent();
+        float descent = metrics.getDescent();
+        float height = metrics.getHeight();
+        if (Float.isNaN(ascent) || Float.isNaN(descent) || Float.isNaN(height)
+                || height <= 0f) {
+            throw new IllegalStateException("invalid line metrics ascent=" + ascent
+                    + " descent=" + descent + " height=" + height);
+        }
+        ok("FL getLineMetrics ascent=" + ascent + " descent=" + descent
+                + " height=" + height);
+
+        // Optional: embedFont / createFont from a known system TTF if present
+        File[] candidates = new File[] {
+                new File("/system/fonts/Roboto-Regular.ttf"),
+                new File("/system/fonts/DroidSans.ttf"),
+                new File("/system/fonts/NotoSans-Regular.ttf"),
+                new File("/system/fonts/Roboto.ttf")
+        };
+        for (File ttf : candidates) {
+            if (ttf.isFile() && ttf.canRead()) {
+                Font embedded = Font.createFont(Font.TRUETYPE_FONT, ttf);
+                ok("FL createFont/embedFont path=" + ttf.getName()
+                        + " family=" + embedded.getName());
+                break;
+            }
+        }
     }
 
     private BufferedImage readAsset(String name) throws Exception {
