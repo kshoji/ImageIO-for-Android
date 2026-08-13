@@ -14,12 +14,18 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 
+import jp.kshoji.java.awt.Color;
 import jp.kshoji.java.awt.Font;
+import jp.kshoji.java.awt.Graphics2D;
+import jp.kshoji.java.awt.Rectangle;
+import jp.kshoji.java.awt.Shape;
 import jp.kshoji.java.awt.color.CMMException;
 import jp.kshoji.java.awt.color.ColorSpace;
 import jp.kshoji.java.awt.color.ICC_Profile;
 import jp.kshoji.java.awt.font.FontRenderContext;
+import jp.kshoji.java.awt.font.GlyphVector;
 import jp.kshoji.java.awt.font.LineMetrics;
+import jp.kshoji.java.awt.geom.GeneralPath;
 import jp.kshoji.java.awt.image.BufferedImage;
 import jp.kshoji.javax.imageio.ImageIO;
 
@@ -50,14 +56,28 @@ public class MainActivity extends Activity {
         text.setTextSize(14f);
         root.addView(text);
 
-        ImageView imageView = new ImageView(this);
-        imageView.setAdjustViewBounds(true);
-        root.addView(imageView);
+        TextView drawStringLabel = new TextView(this);
+        drawStringLabel.setTextSize(13f);
+        drawStringLabel.setText("Graphics2D.drawString:");
+        root.addView(drawStringLabel);
+
+        ImageView drawStringView = new ImageView(this);
+        drawStringView.setAdjustViewBounds(true);
+        root.addView(drawStringView);
+
+        TextView jpegLabel = new TextView(this);
+        jpegLabel.setTextSize(13f);
+        jpegLabel.setText("JPEG sample:");
+        root.addView(jpegLabel);
+
+        ImageView jpegView = new ImageView(this);
+        jpegView.setAdjustViewBounds(true);
+        root.addView(jpegView);
 
         setContentView(scroll);
 
         try {
-            runChecks(imageView);
+            runChecks(drawStringView, jpegView, text);
             text.setText(log.toString());
         } catch (Throwable t) {
             Log.e(TAG, "Sample failed", t);
@@ -72,7 +92,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void runChecks(ImageView imageView) throws Exception {
+    private void runChecks(ImageView drawStringView, ImageView jpegView, TextView text)
+            throws Exception {
         checkLibraries();
 
         BufferedImage png = readAsset("sample.png");
@@ -93,19 +114,32 @@ public class MainActivity extends Activity {
         ok("JPEG write/read roundtrip " + roundtripJpeg.getWidth() + "x"
                 + roundtripJpeg.getHeight());
 
-        checkLcmm();
+        // Soft fill is independent of FL; run before font / lcmm smokes.
+        checkSoftGraphics();
         checkFl();
+        checkGlyphOutline();
+        BufferedImage drawStringImage = checkDrawString();
+        showBufferedImage(drawStringView, drawStringImage);
+        ok("G2D drawString -> ImageView displayed "
+                + drawStringImage.getWidth() + "x" + drawStringImage.getHeight());
+        // Flush C1–C3 results before lcmm (identity translate can SIGSEGV on some builds).
+        text.setText(log.toString());
 
-        // Show JPEG on screen via ARGB ints
-        int w = jpeg.getWidth();
-        int h = jpeg.getHeight();
+        checkLcmm();
+
+        showBufferedImage(jpegView, jpeg);
+        ok("BufferedImage JPEG -> Bitmap displayed");
+        ok("ALL CHECKS PASSED");
+    }
+
+    private void showBufferedImage(ImageView view, BufferedImage image) {
+        int w = image.getWidth();
+        int h = image.getHeight();
         int[] pixels = new int[w * h];
-        jpeg.getRGB(0, 0, w, h, pixels, 0, w);
+        image.getRGB(0, 0, w, h, pixels, 0, w);
         Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h);
-        imageView.setImageBitmap(bitmap);
-        ok("BufferedImage -> Bitmap displayed");
-        ok("ALL CHECKS PASSED");
+        view.setImageBitmap(bitmap);
     }
 
     private void checkLibraries() {
@@ -148,7 +182,6 @@ public class MainActivity extends Activity {
         // Identity sRGB → sRGB via multiprofile transform + cmmTranslateColors
         ICC_Transform xform = new ICC_Transform(new ICC_Profile[]{srgb, srgb});
         ColorConverter converter = new ColorConverter();
-        // mid-gray RGB in 16-bit PCS scale used by ColorConverter
         short[] src = new short[]{(short) 0x8000, (short) 0x8000, (short) 0x8000};
         short[] dst = converter.translateColor(xform, src, null);
         if (dst == null || dst.length < 3) {
@@ -251,6 +284,248 @@ public class MainActivity extends Activity {
                 break;
             }
         }
+    }
+
+    /**
+     * Phase C1.1: Soft Graphics minimal fill on BufferedImageGraphics2D.
+     * Must work before outline-fill drawString.
+     */
+    private void checkSoftGraphics() throws Exception {
+        final int w = 64;
+        final int h = 48;
+        BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        if (g == null) {
+            throw new IllegalStateException("BufferedImage.createGraphics returned null");
+        }
+        ok("G2D createGraphics class=" + g.getClass().getName());
+
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+        int bg = bi.getRGB(0, 0);
+        if ((bg & 0x00FFFFFF) != 0x00FFFFFF) {
+            throw new IllegalStateException(
+                    "fillRect white failed pixel=0x" + Integer.toHexString(bg));
+        }
+        ok("G2D fillRect white pixel0=0x" + Integer.toHexString(bg));
+
+        g.setColor(Color.BLACK);
+        g.fillRect(8, 8, 20, 16);
+        int ink = bi.getRGB(10, 10);
+        if ((ink & 0x00FFFFFF) != 0) {
+            throw new IllegalStateException(
+                    "fillRect black failed pixel=0x" + Integer.toHexString(ink));
+        }
+        int unchanged = bi.getRGB(40, 40);
+        if ((unchanged & 0x00FFFFFF) != 0x00FFFFFF) {
+            throw new IllegalStateException(
+                    "fillRect leaked outside rect pixel=0x" + Integer.toHexString(unchanged));
+        }
+        ok("G2D setColor/fillRect black ink=0x" + Integer.toHexString(ink));
+
+        g.setColor(Color.RED);
+        g.fill(new Rectangle(30, 20, 12, 10));
+        int red = bi.getRGB(35, 25);
+        int redRgb = (red >> 16) & 0xFF;
+        int green = (red >> 8) & 0xFF;
+        int blue = red & 0xFF;
+        if (redRgb < 200 || green > 80 || blue > 80) {
+            throw new IllegalStateException(
+                    "fill(Rectangle) red failed pixel=0x" + Integer.toHexString(red));
+        }
+        ok("G2D fill(Rectangle) red pixel=0x" + Integer.toHexString(red));
+
+        // Optional: simple GeneralPath triangle
+        g.setColor(Color.BLUE);
+        GeneralPath path = new GeneralPath();
+        path.moveTo(50, 5);
+        path.lineTo(60, 20);
+        path.lineTo(40, 20);
+        path.closePath();
+        g.fill(path);
+        int bluePx = bi.getRGB(50, 12);
+        int bR = (bluePx >> 16) & 0xFF;
+        int bG = (bluePx >> 8) & 0xFF;
+        int bB = bluePx & 0xFF;
+        if (bB < 200 || bR > 80 || bG > 80) {
+            throw new IllegalStateException(
+                    "fill(GeneralPath) blue failed pixel=0x" + Integer.toHexString(bluePx));
+        }
+        ok("G2D fill(GeneralPath) blue pixel=0x" + Integer.toHexString(bluePx));
+
+        g.dispose();
+        ok("G2D soft graphics smoke passed");
+    }
+
+    /**
+     * Phase C1.2: Glyph outline standalone (JNI getShape / FLPath).
+     */
+    private void checkGlyphOutline() throws Exception {
+        FontManager fm = FontManager.getInstance();
+        String family = (fm instanceof FLFontManager)
+                ? ((FLFontManager) fm).getResolvedDefaultName()
+                : FontManager.DEFAULT_NAME;
+        Font font = new Font(family, Font.PLAIN, 48);
+        FontRenderContext frc = new FontRenderContext(null, true, true);
+
+        assertOutlineNonEmpty(font, frc, "A");
+        assertOutlineNonEmpty(font, frc, "Hello");
+
+        if (font.canDisplay('あ')) {
+            assertOutlineNonEmpty(font, frc, "あ");
+        } else {
+            log.append("WARN: glyph outline skip \"あ\" (canDisplay=false for ")
+                    .append(family).append(")\n");
+            Log.w(TAG, "skip outline for あ; font=" + family);
+        }
+        ok("G2D glyph outline smoke passed family=" + family);
+    }
+
+    /**
+     * Phase C2/C3: drawString on BufferedImage (outline fill via FLTextRenderer).
+     * ASCII required; Japanese optional (WARN if font cannot display).
+     * Returned image is shown in an ImageView for visual confirmation.
+     */
+    private BufferedImage checkDrawString() throws Exception {
+        FontManager fm = FontManager.getInstance();
+        String family = (fm instanceof FLFontManager)
+                ? ((FLFontManager) fm).getResolvedDefaultName()
+                : FontManager.DEFAULT_NAME;
+        // Prefer physical family (avoid logical "Dialog" map failures on Android).
+        Font font = new Font(family, Font.PLAIN, 36);
+        ok("G2D drawString font family=" + family + " size=" + font.getSize());
+
+        final int w = 320;
+        final int h = 160;
+        BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = bi.createGraphics();
+        if (g == null) {
+            throw new IllegalStateException("createGraphics returned null for drawString");
+        }
+
+        FontRenderContext frc = g.getFontRenderContext();
+        if (frc == null) {
+            throw new IllegalStateException("getFontRenderContext returned null");
+        }
+        ok("G2D getFontRenderContext aa=" + frc.isAntiAliased()
+                + " fm=" + frc.usesFractionalMetrics());
+
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+        g.setColor(Color.BLACK);
+        g.setFont(font);
+        g.drawString("ImageIO", 20, 60);
+
+        boolean drewJapanese = false;
+        if (font.canDisplayUpTo("あいう") == -1) {
+            g.drawString("あいう", 20, 120);
+            drewJapanese = true;
+        } else {
+            log.append("WARN: drawString skip \"あいう\" (canDisplayUpTo=")
+                    .append(font.canDisplayUpTo("あいう"))
+                    .append(" for ").append(family).append(")\n");
+            Log.w(TAG, "skip drawString あいう; font=" + family);
+        }
+        g.dispose();
+
+        InkStats asciiInk = countDarkInk(bi, 0, 0, w, 90);
+        final int minAsciiInk = 80;
+        if (asciiInk.count < minAsciiInk) {
+            throw new IllegalStateException(
+                    "drawString ASCII ink too sparse: darkPixels=" + asciiInk.count
+                            + " (need >= " + minAsciiInk + ") family=" + family);
+        }
+        ok("G2D drawString \"ImageIO\" darkPixels=" + asciiInk.count
+                + " bbox=" + asciiInk.bboxString());
+
+        if (drewJapanese) {
+            InkStats jpInk = countDarkInk(bi, 0, 90, w, h);
+            if (jpInk.count < 40) {
+                log.append("WARN: drawString \"あいう\" ink sparse darkPixels=")
+                        .append(jpInk.count).append('\n');
+                Log.w(TAG, "あいう ink sparse: " + jpInk.count);
+            } else {
+                ok("G2D drawString \"あいう\" darkPixels=" + jpInk.count
+                        + " bbox=" + jpInk.bboxString());
+            }
+        }
+
+        ok("G2D drawString sample verification passed");
+        return bi;
+    }
+
+    private static final class InkStats {
+        final int count;
+        final int minX;
+        final int minY;
+        final int maxX;
+        final int maxY;
+
+        InkStats(int count, int minX, int minY, int maxX, int maxY) {
+            this.count = count;
+            this.minX = minX;
+            this.minY = minY;
+            this.maxX = maxX;
+            this.maxY = maxY;
+        }
+
+        String bboxString() {
+            if (count == 0) {
+                return "empty";
+            }
+            return "[" + minX + "," + minY + "-" + maxX + "," + maxY + "]";
+        }
+    }
+
+    /** Count near-black pixels in [x0,x1) × [y0,y1). */
+    private InkStats countDarkInk(BufferedImage bi, int x0, int y0, int x1, int y1) {
+        final int darkThreshold = 0x40;
+        int darkCount = 0;
+        int minX = bi.getWidth();
+        int minY = bi.getHeight();
+        int maxX = -1;
+        int maxY = -1;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int rgb = bi.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int gr = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (r < darkThreshold && gr < darkThreshold && b < darkThreshold) {
+                    darkCount++;
+                    if (x < minX) {
+                        minX = x;
+                    }
+                    if (y < minY) {
+                        minY = y;
+                    }
+                    if (x > maxX) {
+                        maxX = x;
+                    }
+                    if (y > maxY) {
+                        maxY = y;
+                    }
+                }
+            }
+        }
+        return new InkStats(darkCount, minX, minY, maxX, maxY);
+    }
+
+    private void assertOutlineNonEmpty(Font font, FontRenderContext frc, String text)
+            throws Exception {
+        GlyphVector gv = font.createGlyphVector(frc, text);
+        Shape outline = gv.getOutline(0, 0);
+        if (outline == null) {
+            throw new IllegalStateException("getOutline null for \"" + text + "\"");
+        }
+        Rectangle bounds = outline.getBounds();
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            throw new IllegalStateException(
+                    "empty outline for \"" + text + "\" bounds=" + bounds);
+        }
+        ok("FL getOutline \"" + text + "\" bounds="
+                + bounds.width + "x" + bounds.height
+                + " @(" + bounds.x + "," + bounds.y + ")");
     }
 
     private BufferedImage readAsset(String name) throws Exception {

@@ -22,8 +22,6 @@ package org.apache.harmony.awt.gl.image;
 import jp.kshoji.java.awt.Graphics;
 import jp.kshoji.java.awt.GraphicsConfiguration;
 import jp.kshoji.java.awt.Rectangle;
-import jp.kshoji.java.awt.Shape;
-import jp.kshoji.java.awt.font.GlyphVector;
 import jp.kshoji.java.awt.image.BufferedImage;
 import jp.kshoji.java.awt.image.ColorModel;
 import jp.kshoji.java.awt.image.WritableRaster;
@@ -35,7 +33,14 @@ import org.apache.harmony.awt.gl.render.NativeImageBlitter;
 
 /**
  * BufferedImageGraphics2D is implementation of CommonGraphics2D for
- * drawing on buffered images. 
+ * drawing on buffered images.
+ * <p>
+ * Text ({@code drawString} / {@code drawGlyphVector}) uses the parent
+ * {@link CommonGraphics2D} {@code jtr} path: with fontlib,
+ * {@link org.apache.harmony.awt.gl.font.fontlib.FLTextRenderer} fills glyph
+ * outlines (official soft-graphics text path). Do not wire
+ * {@link org.apache.harmony.awt.gl.render.JavaTextRenderer} bitmap blit here —
+ * {@code FLGlyph.getBitmap()} is intentionally unimplemented.
  */
 public class BufferedImageGraphics2D extends CommonGraphics2D {
     private BufferedImage bi = null;
@@ -76,17 +81,5 @@ public class BufferedImageGraphics2D extends CommonGraphics2D {
 
     public WritableRaster getWritableRaster() {
         return bi.getRaster();
-    }
-    
-    @Override
-    public void drawString(String str, float x, float y) {
-        Shape sh = font.createGlyphVector(this.getFontRenderContext(), str).getOutline(x, y);
-        fill(sh);
-    }
-
-    @Override
-    public void drawGlyphVector(GlyphVector gv, float x, float y) {
-        Shape sh = gv.getOutline(x, y);
-        this.fill(sh);
     }
 }

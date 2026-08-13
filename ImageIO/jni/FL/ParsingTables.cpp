@@ -430,6 +430,10 @@ fint parseNameTable(FILE* tt_file, fwchar_t** familyName, fwchar_t** psName, Sty
 	
 	if  (!inSubfamilyNameCase)
 		fontStyle = NULL;
+	/* Fail closed: without a family name the Font peer cannot be opened. */
+	if (familyName != NULL && !inFamilyNameCase) {
+		return -1;
+	}
 	return 0;
 }
 

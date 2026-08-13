@@ -157,13 +157,23 @@ public abstract class CommonGraphics2D extends Graphics2D {
 
     protected Stroke stroke = new BasicStroke();
 
-    //TODO: Think more about FontRenderContext
+    /**
+     * Lazily built by {@link #getFontRenderContext()}; never use directly for
+     * glyph layout — always call {@link #getFontRenderContext()} so it is non-null.
+     * Invalidated when text AA / fractional-metrics hints change.
+     */
     protected FontRenderContext frc = null;
 
     protected JavaShapeRasterizer jsr = new JavaShapeRasterizer();
 
     protected Font font = new Font("Dialog", Font.PLAIN, 12);; //$NON-NLS-1$
 
+    /**
+     * Official text path for soft/offscreen Graphics2D.
+     * When {@link FontManager#IS_FONTLIB}, {@link FLTextRenderer} fills glyph
+     * outlines (same as former BufferedImageGraphics2D inline drawString).
+     * {@link JavaTextRenderer} (bitmap blit) is only used when fontlib is off.
+     */
     protected TextRenderer jtr = 
         FontManager.IS_FONTLIB ? 
                 FLTextRenderer.getInstance() : 
@@ -200,6 +210,10 @@ public abstract class CommonGraphics2D extends Graphics2D {
     @Override
     public void addRenderingHints(Map<?,?> hints) {
         this.hints.putAll(hints);
+        if (hints != null && (hints.containsKey(RenderingHints.KEY_TEXT_ANTIALIASING)
+                || hints.containsKey(RenderingHints.KEY_FRACTIONALMETRICS))) {
+            frc = null;
+        }
     }
 
     @Override
@@ -657,7 +671,7 @@ public abstract class CommonGraphics2D extends Graphics2D {
 
     @Override
     public void drawString(AttributedCharacterIterator iterator, float x, float y) {
-        GlyphVector gv = font.createGlyphVector(frc, iterator);
+        GlyphVector gv = font.createGlyphVector(getFontRenderContext(), iterator);
         drawGlyphVector(gv, x, y);
     }
 
@@ -666,9 +680,23 @@ public abstract class CommonGraphics2D extends Graphics2D {
         drawString(iterator, (float)x, (float)y);
     }
 
+    /**
+     * Default text drawing: outline fill via {@link #jtr} when fontlib is on.
+     * Subclasses may override; BufferedImageGraphics2D relies on this path.
+     */
+    @Override
+    public void drawString(String str, float x, float y) {
+        jtr.drawString(this, str, x, y);
+    }
+
     @Override
     public void drawString(String str, int x, int y) {
         drawString(str, (float)x, (float)y);
+    }
+
+    @Override
+    public void drawGlyphVector(GlyphVector gv, float x, float y) {
+        jtr.drawGlyphVector(this, gv, x, y);
     }
 
 
@@ -782,21 +810,19 @@ public abstract class CommonGraphics2D extends Graphics2D {
 
     @Override
     public FontRenderContext getFontRenderContext() {
-        AffineTransform at;
-        if (frc == null){
+        if (frc == null) {
+            AffineTransform at = null;
             GraphicsConfiguration gc = getDeviceConfiguration();
-            if (gc != null){
+            if (gc != null) {
                 at = gc.getDefaultTransform();
                 at.concatenate(gc.getNormalizingTransform());
             }
-            else 
-                at = null;
-
-            boolean isAa = (hints.get(RenderingHints.KEY_TEXT_ANTIALIASING) == 
-                RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            boolean isFm = (hints.get(RenderingHints.KEY_FRACTIONALMETRICS) == 
-                RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-            frc = new FontRenderContext(at,isAa,isFm);
+            // Defaults: AA/FM off unless explicitly ON (VALUE_*_DEFAULT → false).
+            boolean isAa = (hints.get(RenderingHints.KEY_TEXT_ANTIALIASING)
+                    == RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            boolean isFm = (hints.get(RenderingHints.KEY_FRACTIONALMETRICS)
+                    == RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            frc = new FontRenderContext(at, isAa, isFm);
         }
         return frc;
     }
@@ -981,6 +1007,10 @@ public abstract class CommonGraphics2D extends Graphics2D {
     @Override
     public void setRenderingHint(RenderingHints.Key key, Object value) {
         hints.put(key, value);
+        if (key == RenderingHints.KEY_TEXT_ANTIALIASING
+                || key == RenderingHints.KEY_FRACTIONALMETRICS) {
+            frc = null;
+        }
     }
 
     @Override
@@ -988,6 +1018,7 @@ public abstract class CommonGraphics2D extends Graphics2D {
         this.hints.clear();
         this.hints.putAll(DEFAULT_RENDERING_HINTS);
         this.hints.putAll(hints);
+        frc = null;
     }
 
     @Override

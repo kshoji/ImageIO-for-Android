@@ -19,8 +19,10 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG / GIF / JPEG read → `BufferedImage`
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
-  - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
+  - **lcmm**: bundled ICC profiles open/close, tag read (identity translate currently skipped on API 36 SIGSEGV)
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
+  - **Graphics2D C1**: Soft `fillRect` / `fill(Shape)` ink on `BufferedImageGraphics2D`; glyph `getOutline` non-empty (`"A"` / `"Hello"` / `"あ"`)
+  - **Graphics2D C2–C3**: `drawString("ImageIO")` (+ optional `"あいう"`) on `BufferedImage` with dark-pixel ink check; result shown in ImageView; `jtr`/`FLTextRenderer` outline-fill; non-null `FontRenderContext`
 
 See `NOTICE` for third-party license attributions.
 
@@ -69,7 +71,8 @@ ImageIO.write(img, "png", outputStream);
 ## Deferred / known limits
 
 - `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered — see [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
-- `FL` functionally verified in `:sample` (Android font path scan, Font peer, metrics / `canDisplay`). Full `Graphics2D.drawString` pipeline not covered — same doc
+- `FL` / soft Graphics2D: font scan + metrics, Phase C1–C3 (`fill` / glyph outline / `drawString` E2E + ImageView) pass — see [docs/GRAPHICS2D_DRAWSTRING.md](docs/GRAPHICS2D_DRAWSTRING.md). Phase C4 (transforms, AA quality, etc.) optional
+- On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface
 - Vendored libpng 1.5.14 / zlib not upgraded
 - Play/ProGuard consumer rules not finalized

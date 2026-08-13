@@ -29,17 +29,15 @@ public class FLTextRenderer extends TextRenderer {
         return inst;
     }
 
-    /* (non-Javadoc)
-     * @see org.apache.harmony.awt.gl.TextRenderer#drawString(jp.kshoji.java.awt.Graphics2D, java.lang.String, float, float)
+    /**
+     * Official fontlib text path: glyph outline → {@link Graphics2D#fill(jp.kshoji.java.awt.Shape)}.
+     * Used by {@link org.apache.harmony.awt.gl.CommonGraphics2D} when IS_FONTLIB.
      */
     @Override
     public void drawString(Graphics2D g2d, String str, float x, float y) {
         g2d.fill(g2d.getFont().createGlyphVector(g2d.getFontRenderContext(), str).getOutline(x, y));
     }
 
-    /* (non-Javadoc)
-     * @see org.apache.harmony.awt.gl.TextRenderer#drawGlyphVector(jp.kshoji.java.awt.Graphics2D, jp.kshoji.java.awt.font.GlyphVector, float, float)
-     */
     @Override
     public void drawGlyphVector(Graphics2D g2d, GlyphVector gv, float x, float y) {
         g2d.fill(gv.getOutline(x,y));
