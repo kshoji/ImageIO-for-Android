@@ -81,5 +81,5 @@ ImageIO.write(img, "png", outputStream);
 
 ## Legacy
 
-Old Ant / `ndk-build` files remain under `ImageIO/` for reference (`project.properties`, `jni/Android.mk`). Prefer Gradle + `jni/CMakeLists.txt`.
-The tree still contains unused jpeg-6b sources under `ImageIO/jni/gl/JPEGDecoder/jpeg-6b/`; the build links libjpeg-turbo instead.
+Old Ant metadata (`ImageIO/project.properties`) may remain for reference. Prefer Gradle + `jni/CMakeLists.txt`.
+`jni/Android.mk` is an obsolete stub that errors if invoked; native codecs live under `jni/third_party/` (libjpeg-turbo, libpng, zlib).

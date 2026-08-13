@@ -79,7 +79,7 @@ set(LIBPNG_COMPILE_DEFS
 )
 
 # ---------------------------------------------------------------------------
-# libjpeg-turbo (static) — replaces vendored jpeg-6b for decode/encode
+# libjpeg-turbo (static) — JPEG decode/encode (IJG jpeg-6b / jpeg-9 trees removed)
 # ---------------------------------------------------------------------------
 set(LIBJPEG_TURBO_DIR ${JNI_ROOT}/third_party/libjpeg-turbo)
 set(ENABLE_SHARED FALSE CACHE BOOL "Build shared libjpeg" FORCE)
