@@ -21,9 +21,9 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - `BufferedImage` → Android `Bitmap` display
   - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
-  - **Graphics2D C1**: Soft `fillRect` / `fill(Shape)` ink on `BufferedImageGraphics2D`; glyph `getOutline` non-empty (`"A"` / `"Hello"` / `"あ"`)
-  - **Graphics2D C2–C3**: `drawString("ImageIO")` (+ optional `"あいう"`) on `BufferedImage` with dark-pixel ink check; result shown in ImageView; `jtr`/`FLTextRenderer` outline-fill; non-null `FontRenderContext`
-  - **Graphics2D C4**: `drawGlyphVector`, transformed `drawString`, clip intersection, `AttributedCharacterIterator` (AA / bitmap blit path deferred)
+  - Soft `fillRect` / `fill(Shape)` on `BufferedImageGraphics2D`; glyph `getOutline` non-empty
+  - `drawString` on `BufferedImage` (outline fill via `FLTextRenderer`) with ink check and ImageView display
+  - `drawGlyphVector`, transformed `drawString`, clip intersection, `AttributedCharacterIterator`
 
 See `NOTICE` for third-party license attributions.
 
@@ -71,8 +71,8 @@ ImageIO.write(img, "png", outputStream);
 
 ## Deferred / known limits
 
-- `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered — see [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
-- `FL` / soft Graphics2D: font scan + metrics, Phase C1–C4 (`fill` / outline / `drawString` / GV·transform·clip·attributed) pass — see [docs/GRAPHICS2D_DRAWSTRING.md](docs/GRAPHICS2D_DRAWSTRING.md). High-quality AA and `JavaTextRenderer` bitmap blit remain deferred
+- `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered
+- High-quality text anti-aliasing and `JavaTextRenderer` bitmap blit remain deferred
 - On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface
 - Vendored libpng 1.5.14 / zlib not upgraded
