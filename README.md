@@ -20,6 +20,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
   - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
+  - **ColorConvertOp**: sRGB→sRGB identity and sRGB→GRAY via `lcmm`
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
   - Soft `fillRect` / `fill(Shape)` on `BufferedImageGraphics2D`; glyph `getOutline` non-empty
   - `drawString` on `BufferedImage` (outline fill via `FLTextRenderer`) with ink check and ImageView display
@@ -71,7 +72,6 @@ ImageIO.write(img, "png", outputStream);
 
 ## Deferred / known limits
 
-- `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered
 - High-quality text anti-aliasing and `JavaTextRenderer` bitmap blit remain deferred
 - On LP64, FL `uflong` is fixed to 32-bit so TTF `name` tables parse correctly
 - No X11 / windowing AWT surface

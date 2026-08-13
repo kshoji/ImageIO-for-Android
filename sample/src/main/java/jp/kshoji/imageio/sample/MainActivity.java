@@ -29,6 +29,7 @@ import jp.kshoji.java.awt.font.LineMetrics;
 import jp.kshoji.java.awt.geom.AffineTransform;
 import jp.kshoji.java.awt.geom.GeneralPath;
 import jp.kshoji.java.awt.image.BufferedImage;
+import jp.kshoji.java.awt.image.ColorConvertOp;
 import jp.kshoji.javax.imageio.ImageIO;
 
 import org.apache.harmony.awt.gl.color.ColorConverter;
@@ -142,6 +143,7 @@ public class MainActivity extends Activity {
         text.setText(log.toString());
 
         checkLcmm();
+        checkColorConvertOp();
 
         showBufferedImage(jpegView, jpeg);
         ok("BufferedImage JPEG -> Bitmap displayed");
@@ -223,6 +225,90 @@ public class MainActivity extends Activity {
             throw new IllegalStateException("invalid ICC data did not throw");
         }
         ok("lcmm invalid profile rejected");
+    }
+
+    /**
+     * ColorConvertOp / BufferedImage CMS via lcmm.
+     */
+    private void checkColorConvertOp() throws Exception {
+        ColorSpace srgb = ColorSpace.getInstance(ColorSpace.CS_sRGB);
+        ColorSpace gray = ColorSpace.getInstance(ColorSpace.CS_GRAY);
+
+        BufferedImage src = new BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB);
+        src.setRGB(0, 0, 0xFF0000); // red
+        src.setRGB(1, 0, 0x00FF00); // green
+        src.setRGB(2, 0, 0x0000FF); // blue
+        src.setRGB(3, 0, 0xFFFFFF); // white
+        src.setRGB(0, 1, 0x000000); // black
+        src.setRGB(1, 1, 0x808080); // mid gray
+        src.setRGB(2, 1, 0xFF00FF); // magenta
+        src.setRGB(3, 1, 0xFFFF00); // yellow
+
+        // sRGB → sRGB identity (explicit destination)
+        BufferedImage identityDst = new BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB);
+        ColorConvertOp identityOp = new ColorConvertOp(srgb, srgb, null);
+        BufferedImage identityOut = identityOp.filter(src, identityDst);
+        if (identityOut != identityDst) {
+            throw new IllegalStateException("identity filter did not write into provided dest");
+        }
+        int identityMismatches = 0;
+        for (int y = 0; y < 2; y++) {
+            for (int x = 0; x < 4; x++) {
+                int a = src.getRGB(x, y) & 0x00FFFFFF;
+                int b = identityOut.getRGB(x, y) & 0x00FFFFFF;
+                // Allow small CMS rounding error per channel
+                int dr = Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF));
+                int dg = Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF));
+                int db = Math.abs((a & 0xFF) - (b & 0xFF));
+                if (dr > 3 || dg > 3 || db > 3) {
+                    identityMismatches++;
+                }
+            }
+        }
+        if (identityMismatches > 0) {
+            throw new IllegalStateException(
+                    "sRGB→sRGB identity mismatches=" + identityMismatches);
+        }
+        ok("ColorConvertOp sRGB→sRGB identity ok");
+
+        // sRGB → GRAY (dest null → createCompatibleDestImage)
+        ColorConvertOp grayOp = new ColorConvertOp(srgb, gray, null);
+        BufferedImage grayOut = grayOp.filter(src, null);
+        if (grayOut == null) {
+            throw new IllegalStateException("sRGB→GRAY filter returned null");
+        }
+        if (grayOut.getWidth() != 4 || grayOut.getHeight() != 2) {
+            throw new IllegalStateException("sRGB→GRAY size "
+                    + grayOut.getWidth() + "x" + grayOut.getHeight());
+        }
+        if (grayOut.getColorModel().getNumColorComponents() != 1) {
+            throw new IllegalStateException("sRGB→GRAY comps="
+                    + grayOut.getColorModel().getNumColorComponents());
+        }
+
+        // White should stay bright; black stay dark; red/green/blue become mid-ish gray
+        int white = grayOut.getRGB(3, 0) & 0xFF;
+        int black = grayOut.getRGB(0, 1) & 0xFF;
+        int redGray = grayOut.getRGB(0, 0) & 0xFF;
+        int greenGray = grayOut.getRGB(1, 0) & 0xFF;
+        int blueGray = grayOut.getRGB(2, 0) & 0xFF;
+        if (white < 240) {
+            throw new IllegalStateException("GRAY white too dark: " + white);
+        }
+        if (black > 15) {
+            throw new IllegalStateException("GRAY black too bright: " + black);
+        }
+        if (redGray < 20 || greenGray < 20 || blueGray < 10) {
+            throw new IllegalStateException("GRAY primaries unexpected r="
+                    + redGray + " g=" + greenGray + " b=" + blueGray);
+        }
+        // Luminance: green > red > blue typically for sRGB
+        if (!(greenGray >= redGray && redGray >= blueGray)) {
+            throw new IllegalStateException("GRAY luminance order unexpected g="
+                    + greenGray + " r=" + redGray + " b=" + blueGray);
+        }
+        ok("ColorConvertOp sRGB→GRAY white=" + white + " black=" + black
+                + " r/g/b=" + redGray + "/" + greenGray + "/" + blueGray);
     }
 
     /**
