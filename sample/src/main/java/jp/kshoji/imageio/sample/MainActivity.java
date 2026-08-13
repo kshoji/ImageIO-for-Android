@@ -13,8 +13,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
+import jp.kshoji.java.awt.color.CMMException;
+import jp.kshoji.java.awt.color.ColorSpace;
+import jp.kshoji.java.awt.color.ICC_Profile;
 import jp.kshoji.java.awt.image.BufferedImage;
 import jp.kshoji.javax.imageio.ImageIO;
+
+import org.apache.harmony.awt.gl.color.ColorConverter;
+import org.apache.harmony.awt.gl.color.ICC_Transform;
 
 public class MainActivity extends Activity {
     private static final String TAG = "ImageIOSample";
@@ -77,6 +83,8 @@ public class MainActivity extends Activity {
         ok("JPEG write/read roundtrip " + roundtripJpeg.getWidth() + "x"
                 + roundtripJpeg.getHeight());
 
+        checkLcmm();
+
         // Show JPEG on screen via ARGB ints
         int w = jpeg.getWidth();
         int h = jpeg.getHeight();
@@ -102,6 +110,59 @@ public class MainActivity extends Activity {
                 Log.w(TAG, "loadLibrary " + lib, e);
             }
         }
+    }
+
+    /**
+     * Phase A (lcmm): open bundled ICC profiles, read tags, run identity transform.
+     */
+    private void checkLcmm() throws Exception {
+        ICC_Profile srgb = ICC_Profile.getInstance(ColorSpace.CS_sRGB);
+        int size = srgb.getData().length;
+        if (size <= 0) {
+            throw new IllegalStateException("sRGB profile size was " + size);
+        }
+        ok("lcmm ICC_Profile sRGB open size=" + size
+                + " class=" + srgb.getProfileClass()
+                + " comps=" + srgb.getNumComponents());
+
+        byte[] header = srgb.getData(ICC_Profile.icSigHead);
+        if (header == null || header.length < 128) {
+            throw new IllegalStateException("sRGB header tag missing or short");
+        }
+        ok("lcmm ICC_Profile sRGB header tag bytes=" + header.length);
+
+        ICC_Profile gray = ICC_Profile.getInstance(ColorSpace.CS_GRAY);
+        ok("lcmm ICC_Profile GRAY open comps=" + gray.getNumComponents());
+
+        // Identity sRGB → sRGB via multiprofile transform + cmmTranslateColors
+        ICC_Transform xform = new ICC_Transform(new ICC_Profile[]{srgb, srgb});
+        ColorConverter converter = new ColorConverter();
+        // mid-gray RGB in 16-bit PCS scale used by ColorConverter
+        short[] src = new short[]{(short) 0x8000, (short) 0x8000, (short) 0x8000};
+        short[] dst = converter.translateColor(xform, src, null);
+        if (dst == null || dst.length < 3) {
+            throw new IllegalStateException("identity transform returned empty");
+        }
+        int sum = (dst[0] & 0xFFFF) + (dst[1] & 0xFFFF) + (dst[2] & 0xFFFF);
+        if (sum == 0) {
+            throw new IllegalStateException("identity transform produced all-zero pixels");
+        }
+        ok("lcmm identity sRGB→sRGB translate ["
+                + (dst[0] & 0xFFFF) + "," + (dst[1] & 0xFFFF) + "," + (dst[2] & 0xFFFF) + "]");
+
+        // Invalid profile must surface as IllegalArgumentException (via CMMException)
+        boolean rejected = false;
+        try {
+            ICC_Profile.getInstance(new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        } catch (IllegalArgumentException expected) {
+            rejected = true;
+        } catch (CMMException expected) {
+            rejected = true;
+        }
+        if (!rejected) {
+            throw new IllegalStateException("invalid ICC data did not throw");
+        }
+        ok("lcmm invalid profile rejected");
     }
 
     private BufferedImage readAsset(String name) throws Exception {

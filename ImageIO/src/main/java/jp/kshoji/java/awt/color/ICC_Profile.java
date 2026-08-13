@@ -323,6 +323,10 @@ public class ICC_Profile implements Serializable {
 
     private ICC_Profile(byte[] data) {
         profileHandle = NativeCMM.cmmOpenProfile(data);
+        if (profileHandle == 0) {
+            // awt.162=Invalid ICC Profile Data
+            throw new IllegalArgumentException(Messages.getString("awt.162")); //$NON-NLS-1$
+        }
         NativeCMM.addHandle(this, profileHandle);
     }
 
@@ -562,7 +566,29 @@ public class ICC_Profile implements Serializable {
         return null;
     }
 
+    /**
+     * Loads a predefined profile shipped as a classpath resource under {@code /cmm/}.
+     * Used on Android where {@code java.home/lib/cmm} is unavailable.
+     */
+    private static ICC_Profile getInstanceFromResource(String fileName) throws IOException {
+        InputStream res = ICC_Profile.class.getResourceAsStream("/cmm/" + fileName); //$NON-NLS-1$
+        if (res == null) {
+            return null;
+        }
+        try {
+            return getInstance(res);
+        } finally {
+            res.close();
+        }
+    }
+
     public static ICC_Profile getInstance(String fileName) throws IOException {
+        // Prefer bundled resources (Android / AAR); fall back to filesystem paths
+        ICC_Profile fromResource = getInstanceFromResource(fileName);
+        if (fromResource != null) {
+            return fromResource;
+        }
+
         final String fName = fileName; // to use in the privileged block
 
         FileInputStream fiStream = AccessController.doPrivileged(

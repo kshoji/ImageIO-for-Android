@@ -19,6 +19,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG / GIF / JPEG read → `BufferedImage`
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
+  - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
 
 See `NOTICE` for third-party license attributions.
 
@@ -66,7 +67,8 @@ ImageIO.write(img, "png", outputStream);
 
 ## Deferred / known limits
 
-- `lcmm` / `FL` linked but not functionally verified — follow-up steps: [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
+- `lcmm` functionally verified in `:sample` (profile open + identity transform). `ColorConvertOp` / full BufferedImage CMS path not yet covered — see [docs/REMAINING_LCMM_FL.md](docs/REMAINING_LCMM_FL.md)
+- `FL` linked but not functionally verified — follow-up: same doc (Phase B)
 - No X11 / windowing AWT surface
 - Vendored libpng 1.5.14 / zlib not upgraded
 - Play/ProGuard consumer rules not finalized

@@ -25,5 +25,8 @@
  * Creates and throws CMMException
  */
 void newCMMException(JNIEnv *env, const char *message) {
-    throwNewExceptionByName(env, "java/awt/color/CMMException", message);
+    /* Package renamed with java.awt → jp.kshoji.java.awt */
+    throwNewExceptionByName(env,
+            "jp/kshoji/java/awt/color/CMMException",
+            message != NULL ? message : "CMM error");
 }
