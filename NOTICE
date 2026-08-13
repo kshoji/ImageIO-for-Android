@@ -21,3 +21,14 @@ Other vendored components
 - Little CMS under ImageIO/jni/lcms/
 - Legacy jpeg-6b under ImageIO/jni/gl/JPEGDecoder/jpeg-6b/ is retained for
   reference but is not linked by the current build
+
+----------------------------------------------------------------------
+ICC color profiles (ImageIO/src/main/resources/cmm/)
+----------------------------------------------------------------------
+Predefined ColorSpace profiles (sRGB.pf, CIEXYZ.pf, GRAY.pf, LINEAR_RGB.pf,
+PYCC.pf) are the standard JRE lib/cmm profiles as shipped with OpenJDK /
+Amazon Corretto. They are used so ICC_Profile.getInstance(int) works on
+Android without a java.home/lib/cmm tree.
+
+OpenJDK is licensed under the GNU General Public License, version 2, with
+the Classpath Exception. See the OpenJDK / Corretto LICENSE for details.
