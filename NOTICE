@@ -19,7 +19,8 @@ Other vendored components
 ----------------------------------------------------------------------
 - libpng 1.6.58 under ImageIO/jni/third_party/libpng-1.6.58/ (see LICENSE)
 - zlib 1.3.2 under ImageIO/jni/third_party/zlib-1.3.2/ (see LICENSE)
-- Little CMS under ImageIO/jni/lcms/ (engine sources in lcms/src + lcms/include)
+- Little CMS 2.19.1 under ImageIO/jni/third_party/lcms2-2.19.1/ (see LICENSE)
+  Compiled into `lcmm` (engine `src` + `include` only; plugins/utils not shipped)
 
 ----------------------------------------------------------------------
 ICC color profiles (ImageIO/src/main/resources/cmm/)

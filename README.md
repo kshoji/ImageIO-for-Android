@@ -12,6 +12,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
 - Native: `gl` (X11-free), `jpegdecoder`, `jpegencoder`, `pngencoder`, `lcmm`, `FL`
 - JPEG codec: **libjpeg-turbo 3.0.4** (static `jpeg-static`, libjpeg API)
 - PNG codec: **libpng 1.6.58** + **zlib 1.3.2** (compiled into `gl` / `pngencoder`)
+- CMM: **Little CMS 2.19.1** (compiled into `lcmm`)
 - Java packages renamed:
   - `javax.imageio.*` → `jp.kshoji.javax.imageio.*`
   - `java.awt.*` → `jp.kshoji.java.awt.*`
@@ -82,4 +83,4 @@ ImageIO.write(img, "png", outputStream);
 ## Legacy
 
 Old Ant metadata (`ImageIO/project.properties`) may remain for reference. Prefer Gradle + `jni/CMakeLists.txt`.
-`jni/Android.mk` is an obsolete stub that errors if invoked; native codecs live under `jni/third_party/` (libjpeg-turbo, libpng, zlib).
+`jni/Android.mk` is an obsolete stub that errors if invoked; native codecs live under `jni/third_party/` (libjpeg-turbo, libpng, zlib, Little CMS 2).

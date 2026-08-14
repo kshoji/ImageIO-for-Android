@@ -37,6 +37,15 @@ set(EXCEPTIONS_C ${JNI_ROOT}/exceptions.c)
 set(LIBPNG_DIR ${JNI_ROOT}/third_party/libpng-1.6.58)
 set(ZLIB_DIR ${JNI_ROOT}/third_party/zlib-1.3.2)
 
+# libpng's tree gitignores pnglibconf.h; use the upstream prebuilt header.
+if(NOT EXISTS "${LIBPNG_DIR}/pnglibconf.h")
+    configure_file(
+        ${LIBPNG_DIR}/scripts/pnglibconf.h.prebuilt
+        ${LIBPNG_DIR}/pnglibconf.h
+        COPYONLY
+    )
+endif()
+
 set(LIBPNG_SRCS
     ${LIBPNG_DIR}/png.c
     ${LIBPNG_DIR}/pngerror.c
@@ -97,6 +106,39 @@ set(LIBJPEG_TURBO_INCLUDE_DIRS
 )
 
 # ---------------------------------------------------------------------------
+# Little CMS 2.19.1 (compiled into lcmm; portable C, no plugins)
+# ---------------------------------------------------------------------------
+set(LCMS2_DIR ${JNI_ROOT}/third_party/lcms2-2.19.1)
+set(LCMS2_SRCS
+    ${LCMS2_DIR}/src/cmsalpha.c
+    ${LCMS2_DIR}/src/cmscam02.c
+    ${LCMS2_DIR}/src/cmscgats.c
+    ${LCMS2_DIR}/src/cmscnvrt.c
+    ${LCMS2_DIR}/src/cmserr.c
+    ${LCMS2_DIR}/src/cmsgamma.c
+    ${LCMS2_DIR}/src/cmsgmt.c
+    ${LCMS2_DIR}/src/cmshalf.c
+    ${LCMS2_DIR}/src/cmsintrp.c
+    ${LCMS2_DIR}/src/cmsio0.c
+    ${LCMS2_DIR}/src/cmsio1.c
+    ${LCMS2_DIR}/src/cmslut.c
+    ${LCMS2_DIR}/src/cmsmd5.c
+    ${LCMS2_DIR}/src/cmsmtrx.c
+    ${LCMS2_DIR}/src/cmsnamed.c
+    ${LCMS2_DIR}/src/cmsopt.c
+    ${LCMS2_DIR}/src/cmspack.c
+    ${LCMS2_DIR}/src/cmspcs.c
+    ${LCMS2_DIR}/src/cmsplugin.c
+    ${LCMS2_DIR}/src/cmsps2.c
+    ${LCMS2_DIR}/src/cmssamp.c
+    ${LCMS2_DIR}/src/cmssm.c
+    ${LCMS2_DIR}/src/cmstypes.c
+    ${LCMS2_DIR}/src/cmsvirt.c
+    ${LCMS2_DIR}/src/cmswtpnt.c
+    ${LCMS2_DIR}/src/cmsxform.c
+)
+
+# ---------------------------------------------------------------------------
 # lcmm
 # ---------------------------------------------------------------------------
 add_library(lcmm SHARED
@@ -105,37 +147,18 @@ add_library(lcmm SHARED
     ${JNI_ROOT}/lcmm/cmmxforms.c
     ${JNI_ROOT}/lcmm/NativeCMM.c
     ${JNI_ROOT}/lcmm/NativeImageFormat.c
-    ${JNI_ROOT}/lcms/src/cmscam02.c
-    ${JNI_ROOT}/lcms/src/cmscam97.c
-    ${JNI_ROOT}/lcms/src/cmscgats.c
-    ${JNI_ROOT}/lcms/src/cmscnvrt.c
-    ${JNI_ROOT}/lcms/src/cmserr.c
-    ${JNI_ROOT}/lcms/src/cmsgamma.c
-    ${JNI_ROOT}/lcms/src/cmsgmt.c
-    ${JNI_ROOT}/lcms/src/cmsintrp.c
-    ${JNI_ROOT}/lcms/src/cmsio0.c
-    ${JNI_ROOT}/lcms/src/cmsio1.c
-    ${JNI_ROOT}/lcms/src/cmslut.c
-    ${JNI_ROOT}/lcms/src/cmsmatsh.c
-    ${JNI_ROOT}/lcms/src/cmsmtrx.c
-    ${JNI_ROOT}/lcms/src/cmsnamed.c
-    ${JNI_ROOT}/lcms/src/cmspack.c
-    ${JNI_ROOT}/lcms/src/cmspcs.c
-    ${JNI_ROOT}/lcms/src/cmsps2.c
-    ${JNI_ROOT}/lcms/src/cmssamp.c
-    ${JNI_ROOT}/lcms/src/cmsvirt.c
-    ${JNI_ROOT}/lcms/src/cmswtpnt.c
-    ${JNI_ROOT}/lcms/src/cmsxform.c
+    ${LCMS2_SRCS}
     ${EXCEPTIONS_C}
 )
-target_compile_definitions(lcmm PRIVATE USE_CUSTOM_SWAB)
+target_compile_definitions(lcmm PRIVATE CMS_NO_VISIBILITY)
 target_include_directories(lcmm PRIVATE
     ${JNI_ROOT}/lcmm/include
     ${JNI_ROOT}/lcmm
-    ${JNI_ROOT}/lcms/include
+    ${LCMS2_DIR}/include
+    ${LCMS2_DIR}/src
     ${JNI_ROOT}/include
 )
-target_link_libraries(lcmm log)
+target_link_libraries(lcmm log m)
 # Avoid clashing with system libjpeg/libpng symbols
 set(_IMAGEIO_LINK_OPTS -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
 target_link_options(lcmm PRIVATE ${_IMAGEIO_LINK_OPTS})

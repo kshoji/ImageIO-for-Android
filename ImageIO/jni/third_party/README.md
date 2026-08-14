@@ -37,3 +37,14 @@ Vendored from https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2
 Compiled into `gl` and `pngencoder` alongside libpng.
 
 License: zlib license (see `zlib-1.3.2/LICENSE`).
+
+## Little CMS 2.19.1
+
+Vendored from https://github.com/mm2/Little-CMS/releases/download/lcms2.19.1/lcms2-2.19.1.tar.gz
+
+Compiled as **portable C sources** into `lcmm` (not a separate shared library).
+Only the engine (`src/` + `include/`) is kept; plugins, utils, testbed, and IDE projects are omitted.
+
+`CMS_NO_VISIBILITY` is set so lcms symbols stay hidden inside `liblcmm.so`.
+
+License: MIT (see `lcms2-2.19.1/LICENSE`).
