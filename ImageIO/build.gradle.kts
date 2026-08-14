@@ -6,6 +6,7 @@ android {
     namespace = "jp.kshoji.imageio"
     compileSdk = 35
     ndkVersion = "27.0.12077973"
+    enableKotlin = false
 
     defaultConfig {
         minSdk = 21
@@ -17,7 +18,8 @@ android {
                 arguments += listOf(
                     "-DANDROID_STL=c++_shared",
                     "-DANDROID_PLATFORM=android-21",
-                    "-DIMAGEIO_LIBJPEG_TURBO_EMBEDDED=ON"
+                    "-DIMAGEIO_LIBJPEG_TURBO_EMBEDDED=ON",
+                    "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
                 )
                 // Only our JNI shared libs — not libjpeg-turbo's cjpeg/djpeg/tests
                 targets += listOf(
@@ -52,6 +54,7 @@ android {
     packaging {
         jniLibs {
             keepDebugSymbols += listOf("**/*.so")
+            useLegacyPackaging = false
         }
     }
 }

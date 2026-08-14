@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Phase A (lcmm): open bundled ICC profiles, read tags, run identity transform.
+     * Phase A (lcmm): open Little CMS built-in ICC profiles, read tags, run identity transform.
      */
     private void checkLcmm() throws Exception {
         ICC_Profile srgb = ICC_Profile.getInstance(ColorSpace.CS_sRGB);
@@ -209,6 +209,24 @@ public class MainActivity extends Activity {
 
         ICC_Profile gray = ICC_Profile.getInstance(ColorSpace.CS_GRAY);
         ok("lcmm ICC_Profile GRAY open comps=" + gray.getNumComponents());
+
+        ICC_Profile xyz = ICC_Profile.getInstance(ColorSpace.CS_CIEXYZ);
+        ok("lcmm ICC_Profile CIEXYZ open class=" + xyz.getProfileClass()
+                + " comps=" + xyz.getNumComponents());
+
+        ICC_Profile lrgb = ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB);
+        ok("lcmm ICC_Profile LINEAR_RGB open comps=" + lrgb.getNumComponents());
+
+        boolean pyccRejected = false;
+        try {
+            ICC_Profile.getInstance(ColorSpace.CS_PYCC);
+        } catch (IllegalArgumentException expected) {
+            pyccRejected = true;
+        }
+        if (!pyccRejected) {
+            throw new IllegalStateException("CS_PYCC should be unavailable");
+        }
+        ok("lcmm CS_PYCC rejected (not bundled)");
 
         // Identity sRGB → sRGB via multiprofile transform + cmmTranslateColors
         ICC_Transform xform = new ICC_Transform(new ICC_Profile[]{srgb, srgb});

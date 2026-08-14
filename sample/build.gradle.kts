@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "jp.kshoji.imageio.sample"
     compileSdk = 35
+    enableKotlin = false
 
     defaultConfig {
         applicationId = "jp.kshoji.imageio.sample"
@@ -17,6 +18,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 
     // Verify :imageio consumer-rules.pro under R8 (release only; debuggable

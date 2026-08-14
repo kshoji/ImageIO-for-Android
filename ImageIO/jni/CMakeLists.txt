@@ -159,8 +159,15 @@ target_include_directories(lcmm PRIVATE
     ${JNI_ROOT}/include
 )
 target_link_libraries(lcmm log m)
-# Avoid clashing with system libjpeg/libpng symbols
-set(_IMAGEIO_LINK_OPTS -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
+# Avoid clashing with system libjpeg/libpng symbols.
+# 16 KB ELF segment alignment: required on 16 KB page-size devices/emulators
+# (NDK r27 does not default this; r28+ does).
+set(_IMAGEIO_LINK_OPTS
+    -Wl,-Bsymbolic
+    -Wl,--exclude-libs,ALL
+    -Wl,-z,max-page-size=16384
+    -Wl,-z,common-page-size=16384
+)
 target_link_options(lcmm PRIVATE ${_IMAGEIO_LINK_OPTS})
 target_compile_options(lcmm PRIVATE -fvisibility=hidden)
 

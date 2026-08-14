@@ -9,7 +9,7 @@ This software is based in part on the work of the Independent JPEG Group
 
 Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
 
-- Native: `gl` (X11-free), `jpegdecoder`, `jpegencoder`, `pngencoder`, `lcmm`, `FL`
+- Native: `gl` (X11-free), `jpegdecoder`, `jpegencoder`, `pngencoder`, `lcmm`, `FL` (16 KB ELF-aligned)
 - JPEG codec: **libjpeg-turbo 3.0.4** (static `jpeg-static`, libjpeg API)
 - PNG codec: **libpng 1.6.58** + **zlib 1.3.2** (compiled into `gl` / `pngencoder`)
 - CMM: **Little CMS 2.19.1** (compiled into `lcmm`)
@@ -32,9 +32,9 @@ See `NOTICE` for third-party license attributions.
 
 ## Requirements
 
-- JDK 17+
+- JDK 17+ (Android Studio 2026 bundled JBR 25 is supported)
 - Android SDK with Platform 35, Build-Tools, CMake 3.22.1+, NDK 27+
-- Gradle 8.9+ (or open in Android Studio)
+- Gradle 9.5+ (wrapper uses 9.6.1) / Android Gradle Plugin 9.3.1
 
 This repo’s `local.properties` may point at a project-local SDK under `.tools/` (gitignored). Override `sdk.dir` for your machine.
 
