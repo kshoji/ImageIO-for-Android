@@ -49,6 +49,62 @@ cmsHPROFILE cmmOpenProfile(LPBYTE dataPtr, DWORD dwSize) {
     return hProfile;
 }
 
+/* ColorSpace.CS_* (jp.kshoji.java.awt.color.ColorSpace). PYCC is not generated. */
+#define CMM_CS_sRGB        1000
+#define CMM_CS_CIEXYZ      1001
+#define CMM_CS_GRAY        1003
+#define CMM_CS_LINEAR_RGB  1004
+
+static cmsHPROFILE cmmCreateLinearRgbProfile(void) {
+    cmsCIExyY d65 = { 0.3127, 0.3290, 1.0 };
+    cmsCIExyYTRIPLE rec709 = {
+        {0.6400, 0.3300, 1.0},
+        {0.3000, 0.6000, 1.0},
+        {0.1500, 0.0600, 1.0}
+    };
+    cmsToneCurve *linear;
+    cmsToneCurve *curves[3];
+    cmsHPROFILE hProfile;
+
+    linear = cmsBuildGamma(NULL, 1.0);
+    if (linear == NULL) {
+        return NULL;
+    }
+    curves[0] = curves[1] = curves[2] = linear;
+    hProfile = cmsCreateRGBProfile(&d65, &rec709, curves);
+    cmsFreeToneCurve(linear);
+    return hProfile;
+}
+
+static cmsHPROFILE cmmCreateLinearGrayProfile(void) {
+    cmsToneCurve *linear;
+    cmsHPROFILE hProfile;
+
+    linear = cmsBuildGamma(NULL, 1.0);
+    if (linear == NULL) {
+        return NULL;
+    }
+    /* AWT CS_GRAY is a linear gray space (Harmony LINEAR_GRAY_CS). */
+    hProfile = cmsCreateGrayProfile(cmsD50_xyY(), linear);
+    cmsFreeToneCurve(linear);
+    return hProfile;
+}
+
+cmsHPROFILE cmmCreateStandardProfile(int cspace) {
+    switch (cspace) {
+    case CMM_CS_sRGB:
+        return cmsCreate_sRGBProfile();
+    case CMM_CS_CIEXYZ:
+        return cmsCreateXYZProfile();
+    case CMM_CS_GRAY:
+        return cmmCreateLinearGrayProfile();
+    case CMM_CS_LINEAR_RGB:
+        return cmmCreateLinearRgbProfile();
+    default:
+        return NULL;
+    }
+}
+
 LCMSBOOL cmmCloseProfile(cmsHPROFILE hProfile) {
     return cmsCloseProfile(hProfile);
 }

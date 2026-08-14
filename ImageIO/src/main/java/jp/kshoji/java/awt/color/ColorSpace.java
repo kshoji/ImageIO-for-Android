@@ -85,12 +85,11 @@ public abstract class ColorSpace implements Serializable {
 
     public static final int CS_CIEXYZ = 1001;
 
-    public static final int CS_PYCC = 1002;
+    public static final int CS_PYCC = 1002; // PhotoYCC is not provided (no profile)
 
     public static final int CS_GRAY = 1003;
 
     private static ColorSpace cs_Gray = null;
-    private static ColorSpace cs_PYCC = null;
     private static ColorSpace cs_CIEXYZ = null;
     private static ColorSpace cs_LRGB = null;
     private static ColorSpace cs_sRGB = null;
@@ -155,7 +154,7 @@ public abstract class ColorSpace implements Serializable {
             case CS_sRGB:
                 if (cs_sRGB == null) {
                     // Stub defers native open until ICC_ColorSpace.getProfile();
-                    // bundled /cmm/*.pf resources supply real data on Android.
+                    // Little CMS generates CS_sRGB / CS_GRAY / CS_LINEAR_RGB / CS_CIEXYZ.
                     cs_sRGB = new ICC_ColorSpace(
                             new ICC_ProfileStub(CS_sRGB));
                     LUTColorConverter.sRGB_CS = cs_sRGB;
@@ -175,11 +174,8 @@ public abstract class ColorSpace implements Serializable {
                 }
                 return cs_Gray;
             case CS_PYCC:
-                if (cs_PYCC == null) {
-                    cs_PYCC = new ICC_ColorSpace(
-                            new ICC_ProfileStub(CS_PYCC));
-                }
-                return cs_PYCC;
+                // awt.163=Can't open color profile
+                throw new IllegalArgumentException(Messages.getString("awt.163")); //$NON-NLS-1$
             case CS_LINEAR_RGB:
                 if (cs_LRGB == null) {
                     cs_LRGB = new ICC_ColorSpace(

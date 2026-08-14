@@ -76,6 +76,32 @@ JNIEXPORT jlong JNICALL
 
 /*
  * Class:     org_apache_harmony_awt_gl_color_NativeCMM
+ * Method:    cmmCreateStandardProfile
+ * Signature: (I)J
+ */
+JNIEXPORT jlong JNICALL
+    Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmCreateStandardProfile(JNIEnv *env, jclass cls, jint cspace)
+{
+    cmsHPROFILE hProfile;
+
+    (void) cls;
+
+    if(!cmsInitialized) {
+        cmsSetLogErrorHandler(gl_cmsErrorHandler);
+        cmsInitialized = TRUE;
+    }
+
+    hProfile = cmmCreateStandardProfile((int) cspace);
+    if(hProfile == NULL) {
+        throwPendingCmmError(env, "Can't create standard ICC profile");
+        return 0;
+    }
+
+    return (jlong) ((IDATA)hProfile);
+}
+
+/*
+ * Class:     org_apache_harmony_awt_gl_color_NativeCMM
  * Method:    cmmCloseProfile
  * Signature: (J)V
  */

@@ -51,6 +51,8 @@ public class NativeCMM {
 
     /* ICC profile management */
     public static native long cmmOpenProfile(byte[] data);
+    /** Little CMS built-in profile for {@code ColorSpace.CS_sRGB} / {@code CS_CIEXYZ} / {@code CS_GRAY} / {@code CS_LINEAR_RGB}. */
+    public static native long cmmCreateStandardProfile(int cspace);
     public static native void cmmCloseProfile(long profileID);
     public static native int cmmGetProfileSize(long profileID);
     public static native void cmmGetProfile(long profileID, byte[] data);

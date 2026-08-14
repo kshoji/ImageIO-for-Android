@@ -21,7 +21,7 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - PNG / GIF / JPEG read → `BufferedImage`
   - PNG and JPEG write/read roundtrip via `ImageIO`
   - `BufferedImage` → Android `Bitmap` display
-  - **lcmm**: bundled ICC profiles open/close, tag read, sRGB identity transform
+  - **lcmm**: Little CMS built-in ICC profiles (sRGB / GRAY / CIEXYZ / LINEAR_RGB) open/close, tag read, sRGB identity transform; `CS_PYCC` is not provided
   - **ColorConvertOp**: sRGB→sRGB identity and sRGB→GRAY via `lcmm`
   - **FL**: `/system/fonts` enumeration, default `Font` (Roboto / fallback), `canDisplay` / line metrics
   - Soft `fillRect` / `fill(Shape)` on `BufferedImageGraphics2D`; glyph `getOutline` non-empty

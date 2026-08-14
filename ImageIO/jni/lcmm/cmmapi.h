@@ -47,6 +47,7 @@ typedef void *LPVOID;
 typedef struct CmmXform CmmXform;
 
 cmsHPROFILE cmmOpenProfile(LPBYTE dataPtr, DWORD dwSize);
+cmsHPROFILE cmmCreateStandardProfile(int cspace);
 LCMSBOOL cmmCloseProfile(cmsHPROFILE hProfile);
 
 size_t cmmGetProfileSize(cmsHPROFILE hProfile);

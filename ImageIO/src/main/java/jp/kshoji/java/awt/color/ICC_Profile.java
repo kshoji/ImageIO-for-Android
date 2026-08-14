@@ -297,7 +297,6 @@ public class ICC_Profile implements Serializable {
     private static ICC_Profile sRGBProfile;
     private static ICC_Profile xyzProfile;
     private static ICC_Profile grayProfile;
-    private static ICC_Profile pyccProfile;
     private static ICC_Profile linearRGBProfile;
 
     /**
@@ -567,8 +566,8 @@ public class ICC_Profile implements Serializable {
     }
 
     /**
-     * Loads a predefined profile shipped as a classpath resource under {@code /cmm/}.
-     * Used on Android where {@code java.home/lib/cmm} is unavailable.
+     * Loads an ICC profile from a classpath resource under {@code /cmm/}.
+     * Optional override; built-in {@code ColorSpace.CS_*} profiles are created by Little CMS.
      */
     private static ICC_Profile getInstanceFromResource(String fileName) throws IOException {
         InputStream res = ICC_Profile.class.getResourceAsStream("/cmm/" + fileName); //$NON-NLS-1$
@@ -705,45 +704,49 @@ public class ICC_Profile implements Serializable {
       return res;
     }
 
+    /**
+     * Built-in profiles from Little CMS ({@code CS_sRGB}, {@code CS_CIEXYZ},
+     * {@code CS_GRAY}, {@code CS_LINEAR_RGB}). {@code CS_PYCC} is not provided.
+     */
+    private static ICC_Profile createStandardProfile(int cspace) {
+        long handle = NativeCMM.cmmCreateStandardProfile(cspace);
+        if (handle == 0) {
+            // awt.163=Can't open color profile
+            throw new IllegalArgumentException(Messages.getString("awt.163")); //$NON-NLS-1$
+        }
+        return new ICC_Profile(handle);
+    }
+
     public static ICC_Profile getInstance(int cspace) {
-    try {
       switch (cspace) {
 
       case ColorSpace.CS_sRGB:
         if (sRGBProfile == null) {
-            sRGBProfile = getInstance("sRGB.pf"); //$NON-NLS-1$
+            sRGBProfile = createStandardProfile(cspace);
         }
         return sRGBProfile;
 
       case ColorSpace.CS_CIEXYZ:
         if (xyzProfile == null) {
-            xyzProfile = getInstance("CIEXYZ.pf"); //$NON-NLS-1$
+            xyzProfile = createStandardProfile(cspace);
         }
         return xyzProfile;
 
       case ColorSpace.CS_GRAY:
         if (grayProfile == null) {
-            grayProfile = getInstance("GRAY.pf"); //$NON-NLS-1$
+            grayProfile = createStandardProfile(cspace);
         }
         return grayProfile;
 
-      case ColorSpace.CS_PYCC:
-        if (pyccProfile == null) {
-            pyccProfile = getInstance("PYCC.pf"); //$NON-NLS-1$
-        }
-        return pyccProfile;
-
       case ColorSpace.CS_LINEAR_RGB:
         if (linearRGBProfile == null) {
-            linearRGBProfile = getInstance("LINEAR_RGB.pf"); //$NON-NLS-1$
+            linearRGBProfile = createStandardProfile(cspace);
         }
         return linearRGBProfile;
-      }
 
-    } catch (IOException e) {
-        // awt.163=Can't open color profile 
+      case ColorSpace.CS_PYCC:
         throw new IllegalArgumentException(Messages.getString("awt.163")); //$NON-NLS-1$
-    }
+      }
 
     // awt.164=Not a predefined color space
     throw new IllegalArgumentException(Messages.getString("awt.164")); //$NON-NLS-1$

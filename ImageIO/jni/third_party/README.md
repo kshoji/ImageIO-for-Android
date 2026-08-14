@@ -47,4 +47,6 @@ Only the engine (`src/` + `include/`) is kept; plugins, utils, testbed, and IDE 
 
 `CMS_NO_VISIBILITY` is set so lcms symbols stay hidden inside `liblcmm.so`.
 
+Built-in AWT profiles (`CS_sRGB`, `CS_CIEXYZ`, linear `CS_GRAY`, `CS_LINEAR_RGB`) are created at runtime via `cmsCreate_*Profile` in `lcmm` (`cmmCreateStandardProfile`). `CS_PYCC` is not generated.
+
 License: MIT (see `lcms2-2.19.1/LICENSE`).
