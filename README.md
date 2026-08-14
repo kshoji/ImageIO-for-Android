@@ -28,8 +28,6 @@ Core path is buildable on modern Android (Gradle + CMake, `minSdk 21`):
   - `drawString` on `BufferedImage` via `FLTextRenderer` (`TextRenderMode`: default Android Canvas AA; also NONE / 4× SSAA)
   - `drawGlyphVector`, transformed `drawString`, clip intersection, `AttributedCharacterIterator`
 
-See `NOTICE` for third-party license attributions.
-
 ## Requirements
 
 - JDK 17+ (Android Studio 2026 bundled JBR 25 is supported)
@@ -124,3 +122,9 @@ ImageIO.write(img, "png", outputStream);
 
 Old Ant metadata (`ImageIO/project.properties`) may remain for reference. Prefer Gradle + `jni/CMakeLists.txt`.
 `jni/Android.mk` is an obsolete stub that errors if invoked; native codecs live under `jni/third_party/` (libjpeg-turbo, libpng, zlib, Little CMS 2).
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).
+
+Third-party attributions (libjpeg-turbo, libpng, zlib, Little CMS) are in [`NOTICE`](NOTICE).
