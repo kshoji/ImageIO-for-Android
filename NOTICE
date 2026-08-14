@@ -1,0 +1,26 @@
+Apache Harmony ImageIO / soft AWT port for Android
+Copyright and licenses for third-party components:
+
+----------------------------------------------------------------------
+libjpeg-turbo (ImageIO/jni/third_party/libjpeg-turbo)
+----------------------------------------------------------------------
+This software is based in part on the work of the Independent JPEG Group.
+
+libjpeg-turbo is covered by the IJG License, the Modified (3-clause) BSD
+License, and the zlib License. See:
+  ImageIO/jni/third_party/libjpeg-turbo/LICENSE.md
+  ImageIO/jni/third_party/libjpeg-turbo/README.ijg
+
+This project links only the libjpeg API (static jpeg-static); it does not
+ship the TurboJPEG API library.
+
+----------------------------------------------------------------------
+Other vendored components
+----------------------------------------------------------------------
+- libpng 1.6.58 under ImageIO/jni/third_party/libpng-1.6.58/ (see LICENSE)
+- zlib 1.3.2 under ImageIO/jni/third_party/zlib-1.3.2/ (see LICENSE)
+- Little CMS 2.19.1 under ImageIO/jni/third_party/lcms2-2.19.1/ (see LICENSE)
+  Compiled into `lcmm` (engine `src` + `include` only; plugins/utils not shipped).
+  Built-in ColorSpace profiles (sRGB, CIEXYZ, linear GRAY, LINEAR_RGB) are
+  generated at runtime by Little CMS (`cmsCreate_*Profile`). PhotoYCC (CS_PYCC)
+  is not provided.

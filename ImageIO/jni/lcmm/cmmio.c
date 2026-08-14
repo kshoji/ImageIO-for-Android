@@ -16,685 +16,212 @@
  */
 /**
  * @author Oleg V. Khaschansky
- * 
+ *
+ * Profile open/close/tag I/O via Little CMS 2 public API
+ * (cmsOpenProfileFromMem, cmsSaveProfileToMem, cmsReadRawTag, cmsWriteRawTag).
  */
 
 #include "cmmapi.h"
+#include <lcms2_plugin.h>
+#include <stdlib.h>
+#include <string.h>
 
+cmsHPROFILE cmmOpenProfile(LPBYTE dataPtr, DWORD dwSize) {
+    cmsHPROFILE hProfile;
+    cmsUInt32Number pfSize = 0;
 
-
-#define PADDING32(x) ((4 - ((x) & 3)) & 3)
-
-
-
-// Conversion to/from big endian (icc profiles require big endian encoding)
-
-static icInt32Number swapBytes32(icInt32Number value)
-{
-  BYTE byte1;
-  BYTE byte2;
-  LPBYTE pByte = (LPBYTE) &value;
-
-  byte1 = *pByte++;
-  byte2 = *pByte++;
-  *(pByte-1) = *pByte;
-  *pByte++ = byte2;
-  *(pByte-3) = *pByte;
-  *pByte = byte1;
-
-  return value;
-}
-
-
-// Unsafe but simplier then LCMS memory access
-
-typedef struct {
-  LPBYTE Base;    // Base pointer
-  LPBYTE CurrPtr; // Moving pointer
-  LCMSBOOL needsUpdate; // Tag sizes changed or tags added/removed
-  LCMSBOOL needsUpdateCriticalTags; // Critical tags changed
-  size_t size;
-} MemBuffer;
-
-static MemBuffer* openMemBuffer(LPBYTE Ptr, size_t size) {
-  MemBuffer *buffer = malloc(sizeof(MemBuffer));
-
-  // Need to copy memory to protect from caller's modifications
-  buffer->Base = buffer->CurrPtr = malloc(size);
-  buffer->size = size;
-
-  CopyMemory(buffer->Base, Ptr, size);
-
-  buffer->needsUpdate = FALSE;
-  buffer->needsUpdateCriticalTags = FALSE;
-
-  return buffer;
-}
-
-static LCMSBOOL allocMemBuffer(LPVOID f, size_t size) {
-  MemBuffer* memBuffer = (MemBuffer*) f;
-    
-  memBuffer->CurrPtr = malloc(size);
-  memBuffer->size = size;
-
-  if(!memBuffer->CurrPtr) { // Out of memory
-    memBuffer->CurrPtr = memBuffer->Base;
-    return FALSE;
-  } 
-  
-  memBuffer->Base = memBuffer->CurrPtr;
-
-  return TRUE;
-}
-
-static LCMSBOOL closeMemBuffer(MemBuffer **buffer) {
-  if(*buffer)
-    free(*buffer);
-  *buffer = NULL;
-
-  return TRUE;
-}
-
-static size_t readMemBuffer(LPVOID buffer, size_t size, size_t count, LPVOID f) {   
-  MemBuffer* memBuffer = (MemBuffer*) f;
-  size_t len = size * count;
-  CopyMemory(buffer, memBuffer->CurrPtr, len);
-  memBuffer->CurrPtr += len;
-  
-  return count;
-}
-
-static LCMSBOOL seekMemBuffer(LPVOID f, size_t offset) {
-  MemBuffer* memBuffer = (MemBuffer*) f;
-  memBuffer->CurrPtr = memBuffer->Base + offset;
-
-  return FALSE; 
-}
-
-static size_t tellMemBuffer(LPVOID f) {
-  MemBuffer* memBuffer = (MemBuffer*) f;
-  return memBuffer->CurrPtr - memBuffer->Base;
-}
-
-static LCMSBOOL writeMemBuffer(LPVOID f, size_t size, LPBYTE Data) {
-  MemBuffer* memBuffer = (MemBuffer*) f;
-
-  if (size == 0) return TRUE;
-       
-  if (memBuffer != NULL) {
-    CopyMemory(memBuffer->CurrPtr, Data, size);
-    memBuffer->CurrPtr += size;
-  }
-  
-  return TRUE;
-}
-
-
-static size_t zeroMemBuffer(LPVOID f, size_t size) {
-  MemBuffer* memBuffer = (MemBuffer*) f;
-
-  if (size == 0) return TRUE;
-       
-  if (memBuffer != NULL) {
-    ZeroMemory(memBuffer->CurrPtr, size);
-    memBuffer->CurrPtr += size;
-  }
-
-  return size;
-}
-
-
-static LCMSBOOL updateHeader(LPLCMSICCPROFILE Icc) {
-  icHeader head;
-
-  readMemBuffer(&head, sizeof(icHeader), 1, Icc -> stream);
-
-  // Stop processing if data are corrupted
-  if (swapBytes32(head.magic) != icMagicNumber) return FALSE;
-
-  Icc->Version = swapBytes32(head.version);
-  Icc->DeviceClass = swapBytes32(head.deviceClass);
-  Icc->ColorSpace = swapBytes32(head.colorSpace);
-  Icc->PCS = swapBytes32(head.pcs);
-  Icc->flags = swapBytes32(head.flags);
-  Icc->RenderingIntent = (icRenderingIntent) swapBytes32(head.renderingIntent);
-
-  // For now ICC spec states that illuminant should be D50 in all profiles
-  Icc->Illuminant = *cmsD50_XYZ();
-
-  return TRUE;
-}
-
-
-int findTag(LPLCMSICCPROFILE Icc, icTagTypeSignature sig) {
-
-  int i;
-
-  for (i=0; i < Icc->TagCount; i++) {
-    if (sig == Icc->TagNames[i])
-      return i;
+    if (dataPtr == NULL || dwSize == 0) {
+        return NULL;
     }
 
-  return -1; // Not found
-
-}
-
-
-
-int getValidTagCount(LPLCMSICCPROFILE Icc) {
-
-  int tagCount = 0, i;
-
-
-
-  // Get the number of valid tags
-  for (i=0; i < Icc->TagCount; i++) {
-    if (Icc->TagNames[i])
-      tagCount++;
-  }
-
-  return tagCount;
-}
-
-
-
-size_t updateTagOffsets(LPLCMSICCPROFILE Icc) {
-
-  int i;
-
-  size_t offset = 0;
-
-  size_t padding;  
-
-
-
-  offset = sizeof(icHeader) + // Header
-
-           sizeof(icInt32Number) + // Tag count
-
-           sizeof(icTag) * getValidTagCount(Icc); // Tag table
-
-
-
-  seekMemBuffer(Icc->stream, offset);
-
-
-
-  for(i=0; i < Icc->TagCount; i++) {
-
-    if(Icc->TagNames[i]) {
-
-      padding = PADDING32(offset);
-
-      offset += padding;
-
-      Icc->TagOffsets[i] = offset;
-
-      offset += Icc->TagSizes[i];
-
+    hProfile = cmsOpenProfileFromMem(dataPtr, dwSize);
+    if (hProfile == NULL) {
+        return NULL;
     }
 
-  }
-
-
-
-  // Pad the last tag (required according to icc spec)
-
-  padding = PADDING32(offset);
-
-  offset += padding;
-
-  
-
-  return offset;
-
-}
-
-
-
-void updateMemoryBuffer(LPLCMSICCPROFILE Icc) {
-
-  int i;
-
-  icTag tag;
-
-  size_t oldTagOffsets[MAX_TABLE_TAG];  
-
-  size_t profileSize, padding;
-
-  LPBYTE oldBasePtr = NULL;
-
-  icInt32Number tmp;
-
-
-
-  MemBuffer *memBuffer = (MemBuffer*) Icc->stream;
-
-  if(!memBuffer->needsUpdate) 
-    return;
-  
-
-  // Save old tag offsets and base pointer
-
-  CopyMemory(oldTagOffsets, Icc->TagOffsets, sizeof(size_t)*MAX_TABLE_TAG);
-
-  oldBasePtr = memBuffer->Base; // save pointer to the old buffer
-
-
-
-  // Calculate new tag offsets
-
-  profileSize = updateTagOffsets(Icc);
-
-  memBuffer->size = profileSize;
-
-
-
-  // Ajust mem buffer and set profile size to the new value
-
-  allocMemBuffer(Icc->stream, profileSize);
-
-  seekMemBuffer(Icc->stream, 0);
-
-  tmp = swapBytes32((icInt32Number) profileSize);
-
-  writeMemBuffer(Icc->stream, sizeof(icInt32Number), (LPBYTE) &tmp);
-
-  
-
-  // Copy the rest of the header from the old buffer
-
-  writeMemBuffer(Icc->stream, 
-
-             sizeof(icHeader) - sizeof(icInt32Number), 
-
-             oldBasePtr + sizeof(icInt32Number) );
-
-
-
-  // Write tag count
-
-  tmp = swapBytes32(getValidTagCount(Icc));
-
-  writeMemBuffer(Icc->stream, sizeof(icInt32Number), (LPBYTE) &tmp);
-
-
-
-  // Write tag table
-
-  for(i=0; i < Icc->TagCount; i++) {
-
-    if(Icc->TagNames[i]) {
-
-      tag.sig = swapBytes32(Icc->TagNames[i]);
-
-      tag.offset = swapBytes32((icInt32Number) Icc->TagOffsets[i]);
-
-      tag.size = swapBytes32((icInt32Number) Icc->TagSizes[i]);
-
-
-
-      writeMemBuffer(Icc->stream, sizeof(icTag), (LPBYTE) &tag);
-
+    /* Force a round-trip save so obviously corrupt profiles fail at open. */
+    if (!cmsSaveProfileToMem(hProfile, NULL, &pfSize) ||
+            pfSize < sizeof(cmsICCHeader)) {
+        cmsCloseProfile(hProfile);
+        return NULL;
     }
 
-  }
+    return hProfile;
+}
 
+/* ColorSpace.CS_* (jp.kshoji.java.awt.color.ColorSpace). PYCC is not generated. */
+#define CMM_CS_sRGB        1000
+#define CMM_CS_CIEXYZ      1001
+#define CMM_CS_GRAY        1003
+#define CMM_CS_LINEAR_RGB  1004
 
+static cmsHPROFILE cmmCreateLinearRgbProfile(void) {
+    cmsCIExyY d65 = { 0.3127, 0.3290, 1.0 };
+    cmsCIExyYTRIPLE rec709 = {
+        {0.6400, 0.3300, 1.0},
+        {0.3000, 0.6000, 1.0},
+        {0.1500, 0.0600, 1.0}
+    };
+    cmsToneCurve *linear;
+    cmsToneCurve *curves[3];
+    cmsHPROFILE hProfile;
 
-  // Write tag data
+    linear = cmsBuildGamma(NULL, 1.0);
+    if (linear == NULL) {
+        return NULL;
+    }
+    curves[0] = curves[1] = curves[2] = linear;
+    hProfile = cmsCreateRGBProfile(&d65, &rec709, curves);
+    cmsFreeToneCurve(linear);
+    return hProfile;
+}
 
-  for(i=0; i < Icc->TagCount; i++) {
+static cmsHPROFILE cmmCreateLinearGrayProfile(void) {
+    cmsToneCurve *linear;
+    cmsHPROFILE hProfile;
 
-    if(Icc->TagNames[i]) {
+    linear = cmsBuildGamma(NULL, 1.0);
+    if (linear == NULL) {
+        return NULL;
+    }
+    /* AWT CS_GRAY is a linear gray space (Harmony LINEAR_GRAY_CS). */
+    hProfile = cmsCreateGrayProfile(cmsD50_xyY(), linear);
+    cmsFreeToneCurve(linear);
+    return hProfile;
+}
 
-      seekMemBuffer(Icc->stream, Icc->TagOffsets[i]);
+cmsHPROFILE cmmCreateStandardProfile(int cspace) {
+    switch (cspace) {
+    case CMM_CS_sRGB:
+        return cmsCreate_sRGBProfile();
+    case CMM_CS_CIEXYZ:
+        return cmsCreateXYZProfile();
+    case CMM_CS_GRAY:
+        return cmmCreateLinearGrayProfile();
+    case CMM_CS_LINEAR_RGB:
+        return cmmCreateLinearRgbProfile();
+    default:
+        return NULL;
+    }
+}
 
+LCMSBOOL cmmCloseProfile(cmsHPROFILE hProfile) {
+    return cmsCloseProfile(hProfile);
+}
 
+size_t cmmGetProfileSize(cmsHPROFILE hProfile) {
+    cmsUInt32Number pfSize = 0;
+    if (!cmsSaveProfileToMem(hProfile, NULL, &pfSize)) {
+        return 0;
+    }
+    return (size_t) pfSize;
+}
 
-      if(Icc->TagPtrs[i]) {
+void cmmGetProfile(cmsHPROFILE hProfile, LPBYTE data, size_t dataSize) {
+    cmsUInt32Number pfSize = (cmsUInt32Number) dataSize;
+    if (data == NULL || dataSize == 0) {
+        return;
+    }
+    cmsSaveProfileToMem(hProfile, data, &pfSize);
+}
 
-        writeMemBuffer(Icc->stream, Icc->TagSizes[i], Icc->TagPtrs[i]);
+LCMSBOOL cmmGetProfileHeader(cmsHPROFILE hProfile, LPBYTE data, size_t size) {
+    cmsUInt32Number pfSize = 0;
+    cmsUInt8Number *pfBuffer;
+    cmsBool status = FALSE;
+    size_t n;
 
-        free(Icc->TagPtrs[i]);
-
-        Icc->TagPtrs[i] = NULL;
-
-      } else {
-
-        writeMemBuffer(Icc->stream, Icc->TagSizes[i], oldBasePtr + oldTagOffsets[i]);
-
-      }
-
-
-
-      // Pad the data with zeroes
-
-      padding = PADDING32(Icc->TagSizes[i]);
-
-      zeroMemBuffer(Icc->stream, padding);
-
+    if (data == NULL || size == 0) {
+        return FALSE;
+    }
+    if (!cmsSaveProfileToMem(hProfile, NULL, &pfSize) ||
+            pfSize < sizeof(cmsICCHeader)) {
+        return FALSE;
     }
 
-  }
+    pfBuffer = (cmsUInt8Number *) malloc(pfSize);
+    if (pfBuffer == NULL) {
+        return FALSE;
+    }
 
-
-
-  // Pad the last tag with zeroes
-
-  padding = PADDING32(Icc->TagSizes[i]);
-
-  zeroMemBuffer(Icc->stream, padding);
-
-
-
-  memBuffer->needsUpdate = FALSE;
-
-  free(oldBasePtr);
-
+    if (cmsSaveProfileToMem(hProfile, pfBuffer, &pfSize)) {
+        n = size < sizeof(cmsICCHeader) ? size : sizeof(cmsICCHeader);
+        memcpy(data, pfBuffer, n);
+        status = TRUE;
+    }
+    free(pfBuffer);
+    return status;
 }
 
+LCMSBOOL cmmSetProfileHeader(cmsHPROFILE hProfile, LPBYTE data) {
+    cmsICCHeader pfHeader;
+    cmsUInt64Number attributes;
 
+    if (data == NULL) {
+        return FALSE;
+    }
 
-// Forces LCMS to update whitepoint, blackpoint and chromatic adaptation matrix
+    memcpy(&pfHeader, data, sizeof(cmsICCHeader));
 
-// First mem buffer should be updated to read valid values from it
+    cmsSetHeaderFlags(hProfile, _cmsAdjustEndianess32(pfHeader.flags));
+    cmsSetHeaderManufacturer(hProfile, _cmsAdjustEndianess32((cmsUInt32Number) pfHeader.manufacturer));
+    cmsSetHeaderModel(hProfile, _cmsAdjustEndianess32(pfHeader.model));
+    _cmsAdjustEndianess64(&attributes, &pfHeader.attributes);
+    cmsSetHeaderAttributes(hProfile, attributes);
+    cmsSetHeaderProfileID(hProfile, (cmsUInt8Number *) &(pfHeader.profileID));
+    cmsSetHeaderRenderingIntent(hProfile, _cmsAdjustEndianess32(pfHeader.renderingIntent));
+    cmsSetPCS(hProfile, (cmsColorSpaceSignature) _cmsAdjustEndianess32((cmsUInt32Number) pfHeader.pcs));
+    cmsSetColorSpace(hProfile, (cmsColorSpaceSignature) _cmsAdjustEndianess32((cmsUInt32Number) pfHeader.colorSpace));
+    cmsSetDeviceClass(hProfile, (cmsProfileClassSignature) _cmsAdjustEndianess32((cmsUInt32Number) pfHeader.deviceClass));
+    cmsSetEncodedICCversion(hProfile, _cmsAdjustEndianess32(pfHeader.version));
 
-void updateCriticalTags(LPLCMSICCPROFILE Icc) {
-
-  LPVOID savedData = NULL;
-
-  int idx;
-
-  cmsCIEXYZ* dummy;
-
-
-
-  MemBuffer *memBuffer = (MemBuffer*) Icc->stream;
-
-
-
-  if(!memBuffer->needsUpdateCriticalTags) // Nothing to do
-
-    return;
-
-
-
-  idx = findTag(Icc, icSigMediaWhitePointTag);
-
-  dummy = cmsD50_XYZ();
-
-  if(idx >= 0) { // There is media white point already     
-    cmsAddTag(Icc, icSigMediaWhitePointTag, dummy); // Force LCMS to read critical tags
-    free(Icc->TagPtrs[idx]); // Get rid of dummy media white point
-    Icc->TagPtrs[idx] = NULL; 
-  } else {
-    cmsAddTag(Icc, icSigMediaWhitePointTag, dummy); // Force LCMS to read critical tags
-    // Get rid of dummy media white point
-    free(Icc->TagPtrs[Icc->TagCount-1]);
-    Icc->TagPtrs[Icc->TagCount-1] = NULL;
-    Icc->TagNames[Icc->TagCount-1] = 0;
-    Icc->TagSizes[Icc->TagCount-1] = 0;
-    Icc->TagOffsets[Icc->TagCount-1] = 0;
-    Icc->TagCount--;
-  }
-
-  memBuffer->needsUpdateCriticalTags = FALSE;
+    return TRUE;
 }
-
-
-
-void updateAll(LPLCMSICCPROFILE Icc) {
-
-  updateMemoryBuffer(Icc);
-
-  updateCriticalTags(Icc);
-
-}
-
-
-
-// ------------------------- API
-
-
-#pragma warning(disable : 4028)
-LPLCMSICCPROFILE cmmOpenProfile(LPBYTE dataPtr, DWORD dwSize) {
-
-  LPLCMSICCPROFILE Icc = cmsOpenProfileFromMem(dataPtr, dwSize);
-
-  if(!Icc) // Probably invalid data
-    return NULL;
-
-  // Get rid of LCMS IO
-
-  closeMemBuffer(Icc->stream);
-  Icc->stream = openMemBuffer(dataPtr, dwSize);
-
-  return Icc;
-
-}
-
-
-
-
-
-LCMSBOOL cmmCloseProfile(LPLCMSICCPROFILE hProfile) {
-
-  return cmsCloseProfile(hProfile);
-
-}
-
-
-
-size_t cmmGetProfileSize(LPLCMSICCPROFILE hProfile) {
-
-  updateMemoryBuffer(hProfile);
-
-  return ((MemBuffer*)hProfile->stream)->size;
-
-}
-
-
-
-void cmmGetProfile(LPLCMSICCPROFILE hProfile, LPBYTE data, size_t dataSize) {
-
-  MemBuffer *memBuffer = (MemBuffer*)hProfile->stream;
-
-  updateMemoryBuffer(hProfile);
-
-  CopyMemory(data, memBuffer->Base, dataSize);
-
-}
-
-
 
 LCMSBOOL cmmGetProfileElement(
+        cmsHPROFILE hProfile,
+        cmsTagSignature sig,
+        LPBYTE data,
+        size_t *dataSize) {
+    cmsUInt32Number tagSize;
+    cmsUInt32Number toRead;
 
-    LPLCMSICCPROFILE hProfile, 
-
-    icTagSignature sig, 
-
-    LPBYTE data, 
-
-    size_t *dataSize
-
-) {
-
-  int idx = findTag(hProfile, sig);
-
-
-
-  if(idx < 0) {
-    cmsSignalError(LCMS_ERRC_ABORTED, "Tagged profile element not found");
-    return FALSE;    
-  }
-
-  *dataSize = MIN(*dataSize, hProfile->TagSizes[idx]);
-
-
-
-  if(hProfile->TagPtrs[idx]) {
-
-    CopyMemory(data, hProfile->TagPtrs[idx], *dataSize);
-
-  } else {
-
-    seekMemBuffer(hProfile->stream, hProfile->TagOffsets[idx]);
-
-    readMemBuffer(data, 1, *dataSize, hProfile->stream);
-
-  }
-
-
-
-  return TRUE;
-
-}
-
-
-
-long cmmGetProfileElementSize(LPLCMSICCPROFILE hProfile, icTagSignature sig) {
-
-  int idx = findTag(hProfile, sig);
-
-
-
-  if(idx < 0) 
-
-    return -1;
-
-  else
-
-    return hProfile->TagSizes[idx];
-
-}
-
-
-
-LCMSBOOL cmmGetProfileHeader(LPLCMSICCPROFILE hProfile, LPBYTE data, size_t size) {
-
-  size_t bytesToRead = MIN(size, sizeof(icHeader));
-
-  seekMemBuffer(hProfile->stream, 0);
-
-  readMemBuffer(data, 1, bytesToRead, hProfile->stream);
-
-  return TRUE;
-
-}
-
-
-
-LCMSBOOL cmmSetProfileHeader(LPLCMSICCPROFILE hProfile, LPBYTE data) {
-
-  seekMemBuffer(hProfile->stream, 0);
-
-  writeMemBuffer(hProfile->stream, sizeof(icHeader), data);
-
-  
-
-  if(!updateHeader(hProfile))
-
-    return FALSE;
-
-
-
-  return TRUE;
-
-}
-
-
-
-LCMSBOOL cmmSetProfileElement(LPLCMSICCPROFILE hProfile, icTagSignature sig, LPVOID data, size_t size) {
-
-  MemBuffer *memBuffer;
-
-
-
-  int idx = findTag(hProfile, sig);
-
-
-
-  if(idx < 0) {
-    idx = hProfile->TagCount;
-    hProfile->TagCount++;
-    if (hProfile->TagCount >= MAX_TABLE_TAG) {
-      cmsSignalError(LCMS_ERRC_ABORTED, "Too many tags (%d)", MAX_TABLE_TAG);
-      hProfile->TagCount = MAX_TABLE_TAG-1;
+    if (data == NULL || dataSize == NULL) {
+        return FALSE;
     }
-  }
+    if (!cmsIsTag(hProfile, sig)) {
+        return FALSE;
+    }
 
+    tagSize = cmsReadRawTag(hProfile, sig, NULL, 0);
+    if (tagSize == 0) {
+        return FALSE;
+    }
 
-  memBuffer = (MemBuffer*) hProfile->stream;
-
-
-
-  if(
-    sig == icSigMediaWhitePointTag ||
-    sig == icSigMediaBlackPointTag ||
-    sig == icSigChromaticAdaptationTag
-
-    ) 
-
-    memBuffer->needsUpdateCriticalTags = TRUE;
-
-  
-
-  memBuffer->needsUpdate = TRUE; // Always needs update
-
-
-
-  if(size == 0) {
-
-    if(hProfile->TagPtrs[idx]) 
-
-      free(hProfile->TagPtrs[idx]);
-
-    hProfile->TagPtrs[idx] = NULL;
-
-    hProfile->TagNames[idx] = 0;
-
-    hProfile->TagOffsets[idx] = 0;
-
-    hProfile->TagSizes[idx] = 0;
-
-  } else {
-
-    if(hProfile->TagPtrs[idx]) 
-
-      hProfile->TagPtrs[idx] = realloc(hProfile->TagPtrs[idx], size);
-
-    else
-
-      hProfile->TagPtrs[idx] = malloc(size);
-
-    hProfile->TagSizes[idx] = size;
-
-    hProfile->TagOffsets[idx] = 0;
-
-    hProfile->TagNames[idx] = sig;
-
-    CopyMemory(hProfile->TagPtrs[idx], data, size);
-
-  }
-
-
-
-  return TRUE;
-
+    toRead = (cmsUInt32Number) (*dataSize < tagSize ? *dataSize : tagSize);
+    if (cmsReadRawTag(hProfile, sig, data, toRead) != toRead) {
+        return FALSE;
+    }
+    *dataSize = toRead;
+    return TRUE;
 }
 
+long cmmGetProfileElementSize(cmsHPROFILE hProfile, cmsTagSignature sig) {
+    cmsUInt32Number tagSize;
 
+    if (!cmsIsTag(hProfile, sig)) {
+        return -1;
+    }
+    tagSize = cmsReadRawTag(hProfile, sig, NULL, 0);
+    if (tagSize == 0) {
+        return -1;
+    }
+    return (long) tagSize;
+}
 
-cmsHTRANSFORM cmmCreateTransform(cmsHPROFILE Input,
-    DWORD InputFormat,
-    cmsHPROFILE Output,
-    DWORD OutputFormat,
-    int Intent,
-    DWORD dwFlags) {
-  // Make sure that modifications are saved in the profile buffer for both in and out
-  updateAll(Input);
-  updateAll(Output);
-  // Pass profiles to LCMS
-  return cmsCreateTransform(Input, InputFormat, Output, OutputFormat, Intent, dwFlags);
+LCMSBOOL cmmSetProfileElement(cmsHPROFILE hProfile, cmsTagSignature sig, LPVOID data, size_t size) {
+    if (size == 0 || data == NULL) {
+        return FALSE;
+    }
+    return cmsWriteRawTag(hProfile, sig, data, (cmsUInt32Number) size);
 }

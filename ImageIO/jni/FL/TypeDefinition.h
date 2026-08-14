@@ -19,8 +19,14 @@
 #define __TYPEDEFINITION_H__
 
 typedef int fint;
+/* Pointer-sized signed value (JNI handle casts on LP64). */
 typedef long flong;
-typedef unsigned long uflong;
+/*
+ * TrueType / OpenType on-disk integers are 32-bit. On LP64 Android,
+ * unsigned long is 8 bytes and breaks Table_Directory / name parsing
+ * (empty family names, initFLFontPeer → NPE). Keep uflong at 32-bit.
+ */
+typedef unsigned int uflong;
 typedef double fdouble;
 typedef float ffloat;
 typedef unsigned char ufchar;

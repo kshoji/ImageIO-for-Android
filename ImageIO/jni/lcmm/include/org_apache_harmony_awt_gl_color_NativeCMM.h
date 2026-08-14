@@ -108,6 +108,13 @@ JNIEXPORT jlong JNICALL
 Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmOpenProfile(JNIEnv *, jclass, 
     jbyteArray);
 
+/*
+ * Method: org.apache.harmony.awt.gl.color.NativeCMM.cmmCreateStandardProfile(I)J
+ */
+JNIEXPORT jlong JNICALL
+Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmCreateStandardProfile(JNIEnv *, jclass,
+    jint);
+
 
 #ifdef __cplusplus
 }

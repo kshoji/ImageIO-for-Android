@@ -49,6 +49,7 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_image_PngDecoder_initIDs
 JNIEXPORT jlong JNICALL Java_org_apache_harmony_awt_gl_image_PngDecoder_decode
 (JNIEnv *env, jobject obj, jbyteArray jInput, jint bytesInBuffer, jlong hDecoder) {  
   png_decoder_info_ptr decoderInfo = (png_decoder_info_ptr) ((IDATA)hDecoder);
+  unsigned char *volatile nativeInput = NULL;
   
   // Init decoder if needed
   if(!decoderInfo) {
@@ -60,6 +61,7 @@ JNIEXPORT jlong JNICALL Java_org_apache_harmony_awt_gl_image_PngDecoder_decode
   }
   
   if(setjmp(decoderInfo->jmpBuf)) { // Only way to deal with errors in libpng
+    free(nativeInput);
     destroyPng(&decoderInfo);
     return 0;
   }
@@ -79,12 +81,22 @@ JNIEXPORT jlong JNICALL Java_org_apache_harmony_awt_gl_image_PngDecoder_decode
     decoderInfo->imageData = (*env)->GetPrimitiveArrayCritical(env, decoderInfo->jImageData, 0);
   }  
 
-  // Obtain input data
-  decoderInfo->jInputData = jInput;
-  decoderInfo->inputBuffer = (*env)->GetPrimitiveArrayCritical(env, jInput, 0);  
+  // Copy input into a native buffer so progressive callbacks can safely use JNI
+  // (CheckJNI forbids Set*Field while a critical array is pinned).
+  nativeInput = (unsigned char *) malloc((size_t) bytesInBuffer);
+  if(!nativeInput) {
+    releaseArrays(decoderInfo);
+    throwNewExceptionByName(env, "java/lang/OutOfMemoryError", "PNG input buffer");
+    return (jlong) ((IDATA)decoderInfo);
+  }
+  (*env)->GetByteArrayRegion(env, jInput, 0, bytesInBuffer, (jbyte *) nativeInput);
+  decoderInfo->jInputData = NULL;
+  decoderInfo->inputBuffer = NULL;
 
   // Now process data
-  processData(decoderInfo, decoderInfo->inputBuffer, bytesInBuffer);
+  processData(decoderInfo, nativeInput, (png_uint_32) bytesInBuffer);
+  free(nativeInput);
+  nativeInput = NULL;
 
   releaseArrays(decoderInfo);
 
@@ -340,6 +352,13 @@ void processData(png_decoder_info_ptr decoderInfo, png_bytep buffer, png_uint_32
   if(decoderInfo->numScanlines > decoderInfo->height) {
     decoderInfo->numScanlines = decoderInfo->height;
     decoderInfo->updateFromScanline = 0;
+  }
+  // Release image critical before other JNI calls (CheckJNI requirement)
+  if(decoderInfo->jImageData && decoderInfo->imageData) {
+    (*env)->ReleasePrimitiveArrayCritical(
+      env, decoderInfo->jImageData, decoderInfo->imageData, 0
+    );
+    decoderInfo->imageData = NULL;
   }
   (*env)->SetIntField(env, obj, img_PNG_updateFromScanlineID, decoderInfo->updateFromScanline);
   (*env)->SetIntField(env, obj, img_PNG_numScanlinesID, decoderInfo->numScanlines);

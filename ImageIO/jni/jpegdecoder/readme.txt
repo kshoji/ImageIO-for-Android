@@ -1,7 +1,7 @@
-To build JPEG decoder download and then unpack to this directory 
-IJG source code using the following link: 
+JPEG decode/encode uses libjpeg-turbo (libjpeg API), vendored at:
 
-http://www.ijg.org/files/jpegsrc.v6b.tar.gz
+  ImageIO/jni/third_party/libjpeg-turbo/
 
-IJG source files should be located then in the following directory:
-.../gl/JPEGDecoder/jpeg-6b/
+Build via Gradle + ImageIO/jni/CMakeLists.txt (targets jpegdecoder / jpegencoder
+link jpeg-static). The old IJG jpeg-6b / jpeg-9 trees under gl/JPEGDecoder and
+jni/jpeg have been removed.

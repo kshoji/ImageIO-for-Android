@@ -28,7 +28,7 @@
 
 #include "org_apache_harmony_awt_gl_image_JpegDecoder.h"
 #include "jpeglib.h"
-#include "setjmp.h"
+#include <setjmp.h>
 
 #include "exceptions.h"
 

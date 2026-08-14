@@ -1,0 +1,78 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "jp.kshoji",
+    "module": "imageio",
+    "version": "0.1.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.6.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "imageio-0.1.0.aar",
+          "url": "imageio-0.1.0.aar",
+          "size": 10073374,
+          "sha512": "69e77cda23fcf1a69df0a6db4f8cc5eea839220405d006b9e23052f152acdd277b1acef60f39aed25612dd6247a72327ee93d759b19ac8e6a5eb82e0fd6047f2",
+          "sha256": "23fcffe7cf01dc69c16dc85997235d7733b77d1d69fbf9520403f10bf518e033",
+          "sha1": "4c4afbe6df662451d3ec0a6b4ba3fe886300ded1",
+          "md5": "cd2c2cd35fa46de7ee43a6c77c0badf5"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "imageio-0.1.0.aar",
+          "url": "imageio-0.1.0.aar",
+          "size": 10073374,
+          "sha512": "69e77cda23fcf1a69df0a6db4f8cc5eea839220405d006b9e23052f152acdd277b1acef60f39aed25612dd6247a72327ee93d759b19ac8e6a5eb82e0fd6047f2",
+          "sha256": "23fcffe7cf01dc69c16dc85997235d7733b77d1d69fbf9520403f10bf518e033",
+          "sha1": "4c4afbe6df662451d3ec0a6b4ba3fe886300ded1",
+          "md5": "cd2c2cd35fa46de7ee43a6c77c0badf5"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "imageio-0.1.0-sources.jar",
+          "url": "imageio-0.1.0-sources.jar",
+          "size": 527434,
+          "sha512": "59978bcdbc86bd7ed0f629f2bbb342f55165f2332a192672452adb20c57e01a55f810592de3d474615f1e9926b4e255d6f1f3500829dfaaed9125e82379c9a25",
+          "sha256": "130a0beeeaac2ae4d8a77f0354f9f7b357245fcec7dd26b4231c2efa33edc444",
+          "sha1": "4d70ff9453d0d00cb05edddb6f8e78a4868207b5",
+          "md5": "3c1ffa3158a8c437c3ad5d78d6857405"
+        }
+      ]
+    }
+  ]
+}

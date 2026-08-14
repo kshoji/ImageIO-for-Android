@@ -80,7 +80,8 @@ typedef struct png_decoder_info_tag {
   jarray jInputData;
 
   // Nonlocal goto - only way to deal with errors in libpng...
-  jmp_buf jmpBuf;
+  // arm64 setjmp requires 16-byte alignment of jmp_buf
+  jmp_buf jmpBuf __attribute__((aligned(16)));
 } png_decoder_info;
 
 typedef png_decoder_info* png_decoder_info_ptr;

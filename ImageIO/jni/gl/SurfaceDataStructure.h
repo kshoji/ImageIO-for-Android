@@ -29,7 +29,7 @@
 #include "gl_GDIPlus.h"
 #endif
 
-#if defined(unix) || defined(MACOSX)
+#if (defined(unix) || defined(MACOSX)) && !defined(ANDROID) && !defined(__ANDROID__)
 #include "XSurfaceInfo.h"
 #endif
 
@@ -157,7 +157,7 @@ typedef struct _SURFACE_STRUCTURE{
     BOOL isTrueColor;
 #endif
 
-#if defined(unix) || defined(MACOSX)
+#if (defined(unix) || defined(MACOSX)) && !defined(ANDROID) && !defined(__ANDROID__)
     // XVolatileImage
     XImage *ximage;
 

@@ -77,8 +77,12 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_image_GifDecoder_initIDs
 JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_image_GifDecoder_releaseNativeDecoder
 (JNIEnv *env, jclass cls, jlong hDecoder) {
   // Cleanup if image was truncated
-  if(hDecoder)
-    free((GifDecoder *) ((IDATA)hDecoder));
+  if(hDecoder) {
+    GifDecoder *decoder = (GifDecoder *) ((IDATA)hDecoder);
+    free(decoder->input);
+    free(decoder->comment);
+    free(decoder);
+  }
 }
 
 /*
@@ -97,12 +101,29 @@ JNIEXPORT jint JNICALL Java_org_apache_harmony_awt_gl_image_GifDecoder_decode
 
   GIF_RETVAL retval = STATUS_OK;
   GifDecoder *decoder = getDecoder(env, obj, dataStream, (GifDecoder*) ((IDATA)hDecoder));
-  int scanlinesDecoded;    
+  int scanlinesDecoded;
+  int newBytes = bytesInBuffer;
+  int total;
+  unsigned char *nativeInput;
 
-  decoder->input = decoder->inputPtr = 
-    (*env)->GetPrimitiveArrayCritical(env, jInput, 0);
-  decoder->bytesInBuffer += bytesInBuffer;
-  bytesInBuffer = decoder->bytesInBuffer;
+  // Keep leftover + new input in a native buffer so JNI callbacks are CheckJNI-safe
+  total = decoder->bytesInBuffer + newBytes;
+  nativeInput = (unsigned char *) malloc((size_t) (total > 0 ? total : 1));
+  if(!nativeInput) {
+    (*env)->SetIntField(env, obj, img_GIF_bytesConsumedID, -1);
+    return 0;
+  }
+  if(decoder->bytesInBuffer > 0 && decoder->inputPtr) {
+    memcpy(nativeInput, decoder->inputPtr, (size_t) decoder->bytesInBuffer);
+  }
+  if(newBytes > 0) {
+    (*env)->GetByteArrayRegion(env, jInput, decoder->bytesInBuffer, newBytes,
+                               (jbyte *) (nativeInput + decoder->bytesInBuffer));
+  }
+  free(decoder->input);
+  decoder->input = decoder->inputPtr = nativeInput;
+  decoder->bytesInBuffer = total;
+  bytesInBuffer = total;
 
   while(retval == STATUS_OK && decoder->bytesInBuffer > 0) {
     switch(decoder->state) {
@@ -166,12 +187,13 @@ JNIEXPORT jint JNICALL Java_org_apache_harmony_awt_gl_image_GifDecoder_decode
     }
   }
   
-  // Copy unconsumed data to the start of the input buffer
+  // Compact leftover input at the start of the native buffer
   if(decoder->bytesInBuffer > 0) {
-    memmove(decoder->input, decoder->inputPtr, decoder->bytesInBuffer);
+    memmove(decoder->input, decoder->inputPtr, (size_t) decoder->bytesInBuffer);
+    decoder->inputPtr = decoder->input;
+    // Mirror leftover into the Java buffer for the next InputStream append
+    (*env)->SetByteArrayRegion(env, jInput, 0, decoder->bytesInBuffer, (jbyte *) decoder->input);
   }
-
-  (*env)->ReleasePrimitiveArrayCritical(env, jInput, decoder->input, 0);
 
   (*env)->SetIntField(
       env, 
@@ -206,6 +228,10 @@ JNIEXPORT jint JNICALL Java_org_apache_harmony_awt_gl_image_GifDecoder_decode
 
   // Free the decoder if decoding is finished
   if(retval == STATUS_EOF) {
+    free(decoder->input);
+    decoder->input = decoder->inputPtr = NULL;
+    free(decoder->comment);
+    decoder->comment = NULL;
     free(decoder);
     decoder = NULL;    
   }
@@ -753,8 +779,7 @@ GIF_RETVAL decompress(JNIEnv *env, jobject currBlock, GifDecoder *decoder) {
     
     if(savedBlockSize == 0) { // Frame completed
       decoder->state = STATE_BLOCK_BEGINNING;
-      (*env)->SetBooleanField(env, currBlock, img_GIF_gb_completedID, TRUE);
-      // Pass control to java code - need to call imageComplete and create new GifGraphicBlock
+      // Defer SetBooleanField until after ReleasePrimitiveArrayCritical
       retval = STATUS_FRAME_COMPLETED; 
       break;
     }
@@ -859,6 +884,10 @@ GIF_RETVAL decompress(JNIEnv *env, jobject currBlock, GifDecoder *decoder) {
     (*env)->ReleasePrimitiveArrayCritical(env, decoder->jByteOut, output, 0);
   }
 
+  if(retval == STATUS_FRAME_COMPLETED) {
+    (*env)->SetBooleanField(env, currBlock, img_GIF_gb_completedID, TRUE);
+  }
+
   return retval;
 }
 
@@ -928,8 +957,7 @@ GIF_RETVAL decompressInterlaced(JNIEnv *env, jobject currBlock, GifDecoder *deco
     
     if(savedBlockSize == 0) { // Frame completed
       decoder->state = STATE_BLOCK_BEGINNING;
-      (*env)->SetBooleanField(env, currBlock, img_GIF_gb_completedID, TRUE);
-      // Pass control to java code - need to call imageComplete and create new GifGraphicBlock
+      // Defer SetBooleanField until after ReleasePrimitiveArrayCritical
       retval = STATUS_FRAME_COMPLETED; 
       break;
     }
@@ -1064,7 +1092,11 @@ GIF_RETVAL decompressInterlaced(JNIEnv *env, jobject currBlock, GifDecoder *deco
     (*env)->ReleasePrimitiveArrayCritical(env, decoder->jByteOut, output, 0);
   }  
 
-  decoder->scanlineOffset %= decoder->currentWidth;  
+  decoder->scanlineOffset %= decoder->currentWidth;
+
+  if(retval == STATUS_FRAME_COMPLETED) {
+    (*env)->SetBooleanField(env, currBlock, img_GIF_gb_completedID, TRUE);
+  }
 
   return retval;
 }

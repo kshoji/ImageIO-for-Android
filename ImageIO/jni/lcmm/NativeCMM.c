@@ -20,22 +20,28 @@
  */
 
 #include "NativeCMM.h"
+#include <stdlib.h>
 #include <string.h>
 
-static LCMSBOOL cmsInitialized = FALSE; 
+static LCMSBOOL cmsInitialized = FALSE;
 static char *errMsg = NULL;
 
-int gl_cmsErrorHandler(int errorCode, const char *msg) {
-  if(errorCode == LCMS_ERRC_ABORTED) {
-    // Throw exception later, after returning control from cmm
-#if defined(ZOS) || defined(LINUX) || defined(FREEBSD) || defined(MACOSX)
-    errMsg = strdup(msg);
-#else
-    errMsg = _strdup(msg);
-#endif
-  }
+static void throwPendingCmmError(JNIEnv *env, const char *fallback) {
+    newCMMException(env, errMsg != NULL ? errMsg : fallback);
+    free(errMsg);
+    errMsg = NULL;
+}
 
-  return 1;
+static void gl_cmsErrorHandler(cmsContext ContextID, cmsUInt32Number errorCode, const char *msg) {
+    (void) ContextID;
+    (void) errorCode;
+    if (errMsg != NULL) {
+        free(errMsg);
+        errMsg = NULL;
+    }
+    if (msg != NULL) {
+        errMsg = strdup(msg);
+    }
 }
 
 /*
@@ -52,8 +58,7 @@ JNIEXPORT jlong JNICALL
 
   // Set up error handling if needed
   if(!cmsInitialized) {
-    cmsErrorAction(LCMS_ERROR_SHOW);
-    cmsSetErrorHandler(gl_cmsErrorHandler);
+    cmsSetLogErrorHandler(gl_cmsErrorHandler);
     cmsInitialized = TRUE;
   }
 
@@ -62,13 +67,37 @@ JNIEXPORT jlong JNICALL
     (*env)->ReleaseByteArrayElements (env, data, byteData, 0);
 
     if(hProfile == NULL) {
-        newCMMException(env, errMsg); // Throw java exception if error occured
-        free(errMsg);
-        errMsg = NULL;
+        throwPendingCmmError(env, "Invalid ICC profile data");
     }
 
   // Return obtained handle
   return (jlong) ((IDATA)hProfile);
+}
+
+/*
+ * Class:     org_apache_harmony_awt_gl_color_NativeCMM
+ * Method:    cmmCreateStandardProfile
+ * Signature: (I)J
+ */
+JNIEXPORT jlong JNICALL
+    Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmCreateStandardProfile(JNIEnv *env, jclass cls, jint cspace)
+{
+    cmsHPROFILE hProfile;
+
+    (void) cls;
+
+    if(!cmsInitialized) {
+        cmsSetLogErrorHandler(gl_cmsErrorHandler);
+        cmsInitialized = TRUE;
+    }
+
+    hProfile = cmmCreateStandardProfile((int) cspace);
+    if(hProfile == NULL) {
+        throwPendingCmmError(env, "Can't create standard ICC profile");
+        return 0;
+    }
+
+    return (jlong) ((IDATA)hProfile);
 }
 
 /*
@@ -81,11 +110,9 @@ JNIEXPORT void JNICALL
 {
   cmsHPROFILE hProfile = (cmsHPROFILE) ((IDATA)profileID);
 
-    if(!cmsCloseProfile(hProfile)) {
-        newCMMException(env, errMsg); // Throw java exception if error occured
-        free(errMsg);
-        errMsg = NULL;
-    }        
+    if(!cmmCloseProfile(hProfile)) {
+        throwPendingCmmError(env, "Can't close ICC profile");
+    } 
 }
 
 /*
@@ -129,23 +156,19 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmGetProf
   (JNIEnv *env, jclass cls, jlong profileID, jint tagSignature, jbyteArray data)
 {
   size_t dataSize = (*env)->GetArrayLength(env, data);
-    icTagSignature ts = tagSignature;
+    cmsTagSignature ts = (cmsTagSignature) tagSignature;
     cmsHPROFILE hProfile = (cmsHPROFILE) ((IDATA)profileID);
     jbyte *byteData = (*env)->GetByteArrayElements (env, data, 0);
 
 
 
-  if(ts == HEADER_TAG_ID) {
+  if(ts == (cmsTagSignature) HEADER_TAG_ID) {
         if(!cmmGetProfileHeader(hProfile, (LPBYTE)byteData, dataSize)) {
-            newCMMException(env, errMsg); // Throw java exception if error occured
-            free(errMsg);
-            errMsg = NULL;
+            throwPendingCmmError(env, "ICC Profile header not found");
         }
     } else {
         if(!cmmGetProfileElement(hProfile, ts, (LPBYTE)byteData, &dataSize)) {
-            newCMMException(env, errMsg); // Throw java exception if error occured
-            free(errMsg);
-            errMsg = NULL;
+            throwPendingCmmError(env, "Tagged profile element not found");
         }
     }
 
@@ -162,10 +185,10 @@ JNIEXPORT jint JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmGetProf
 {
 
     long size;
-    icTagSignature ts = tagSignature;
+    cmsTagSignature ts = (cmsTagSignature) tagSignature;
     cmsHPROFILE hProfile = (cmsHPROFILE) ((IDATA)profileID);
 
-    if (ts == HEADER_TAG_ID) {
+    if (ts == (cmsTagSignature) HEADER_TAG_ID) {
         size = HEADER_SIZE;
     } else {
         size = cmmGetProfileElementSize(hProfile, ts);
@@ -188,10 +211,10 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmSetProf
     cmsHPROFILE hProfile = (cmsHPROFILE) ((IDATA)profileID);
     jbyte *byteData = (*env)->GetByteArrayElements (env, data, 0);
     size_t dataSize = (*env)->GetArrayLength(env, data);
-    icTagSignature ts = tagSignature;
+    cmsTagSignature ts = (cmsTagSignature) tagSignature;
 
-    if(ts == HEADER_TAG_ID) {
-    if(dataSize != sizeof(icHeader))
+    if(ts == (cmsTagSignature) HEADER_TAG_ID) {
+    if(dataSize != sizeof(cmsICCHeader))
       newCMMException(env, "Invalid size of the data"); // Throw java exception 
 
         if(!cmmSetProfileHeader(hProfile, (LPBYTE)byteData))
@@ -199,9 +222,7 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmSetProf
 
     } else {
       if(!cmmSetProfileElement(hProfile, ts, byteData, dataSize)) {
-            newCMMException(env, errMsg); // Throw java exception if error occured
-            free(errMsg);
-            errMsg = NULL;
+            throwPendingCmmError(env, "Can not write tag data");
       }
     }
 
@@ -215,7 +236,7 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmSetProf
  */
 JNIEXPORT jlong JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmCreateMultiprofileTransform
 (JNIEnv *env, jclass cls, jlongArray jProfileHandles, jintArray jRenderingIntents) {
-  cmsHTRANSFORM xform;
+  CmmXform *xform;
 
   jint *renderingIntentsData;
   int intent, i;
@@ -254,10 +275,10 @@ JNIEXPORT jlong JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmCreate
 JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmDeleteTransform
   (JNIEnv *env, jclass cls, jlong transformHandle)
 {
-    cmsHTRANSFORM xform = (cmsHTRANSFORM) ((IDATA)transformHandle);
+    CmmXform *xform = (CmmXform *) ((IDATA)transformHandle);
 
     if(xform != NULL) {
-        cmsDeleteTransform(xform);
+        cmmDeleteTransform(xform);
     } else
         throwNPException(env, "Invalid ICC transform passed to CMM");
 }
@@ -364,11 +385,35 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmTransla
   LCMSBOOL copyAlpha = FALSE;
   LCMSBOOL fillAlpha = FALSE;
 
-    cmsHTRANSFORM xform = (cmsHTRANSFORM) ((IDATA)transformHandle);
+    CmmXform *cmmXform = (CmmXform *) ((IDATA)transformHandle);
+    cmsHTRANSFORM xform;
 
+    if (cmmXform == NULL) {
+      throwNPException(env, "Invalid ICC transform passed to CMM");
+      return;
+    }
+    if (src == NULL || dst == NULL) {
+      throwNPException(env, "NativeImageFormat src/dst is null");
+      return;
+    }
 
     srcFormat = getImageFormat(env, src);
+    if (srcFormat == NULL) {
+      return;
+    }
+
     dstFormat = getImageFormat(env, dst);
+    if (dstFormat == NULL) {
+      releaseImageFormat(env, srcFormat);
+      return;
+    }
+
+    /* Pin after both metadata reads: JNI forbids other JNI between critical gets. */
+    if (!pinImageFormat(env, srcFormat) || !pinImageFormat(env, dstFormat)) {
+      releaseImageFormat(env, srcFormat);
+      releaseImageFormat(env, dstFormat);
+      return;
+    }
 
   // Do we have to copy alpha?
   copyAlpha = srcFormat->alphaOffset >= 0 && dstFormat->alphaOffset >= 0;
@@ -386,7 +431,15 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmTransla
   srcPixels = srcFormat->cols * srcFormat->rows;
   dstPixels = dstFormat->cols * dstFormat->rows;
   
-  cmsChangeBuffersFormat(xform, srcFormat->cmmFormat, dstFormat->cmmFormat);
+  xform = cmmPrepareTransform(cmmXform,
+      (cmsUInt32Number) srcFormat->cmmFormat,
+      (cmsUInt32Number) dstFormat->cmmFormat);
+  if (xform == NULL) {
+    releaseImageFormat(env, srcFormat);
+    releaseImageFormat(env, dstFormat);
+    throwPendingCmmError(env, "Can't create ICC transform");
+    return;
+  }
 
   srcPtr = srcFormat->imageData + srcFormat->dataOffset;
   dstPtr = dstFormat->imageData + dstFormat->dataOffset;
@@ -435,84 +488,3 @@ JNIEXPORT void JNICALL Java_org_apache_harmony_awt_gl_color_NativeCMM_cmmTransla
     releaseImageFormat(env, srcFormat);
     releaseImageFormat(env, dstFormat);
 }
-
-/*
-void main() {
-  DWORD size;
-  size_t tagSz;
-  LPLCMSICCPROFILE hPf, hPfGrey;
-  LPVOID pyccBuff, greyBuff;
-  DWORD sig;
-  unsigned char* data = NULL;
-  cmsHTRANSFORM xform, xform1;
-
-  FILE *f = fopen("C:\\jrockit-j2sdk1.4.2_04\\jre\\lib\\cmm\\srgb.pf", "rb");
-  fseek(f, 0L, SEEK_END);
-  size = ftell(f);
-  pyccBuff = malloc(size);
-  fseek(f, 0L, SEEK_SET);
-  fread(pyccBuff, 1, size, f);
-  fclose(f);
-
-  hPf = cmmOpenProfile(pyccBuff, size);
-  
-  sig = TAG_SIGNATURE('w','t','p','t');
-  tagSz = cmmGetProfileElementSize(hPf, sig);
-  data = malloc(tagSz);
-  cmmGetProfileElement(hPf, sig, data, &tagSz);
-  memset(data, 0, tagSz);
-  data[0] = 0x58;
-  data[1] = 0x59;
-  data[2] = 0x5A;
-  data[3] = 0x20;
-  cmmSetProfileElement(hPf, sig, data, tagSz);
-  free(data);
-
-  // Save the profile
-  size = (DWORD) cmmGetProfileSize(hPf);
-  pyccBuff = realloc(pyccBuff, size);
-  cmmGetProfile(hPf, pyccBuff, size);
-  f = fopen("C:\\jrockit-j2sdk1.4.2_04\\jre\\lib\\cmm\\qq.icc", "wb");
-  fwrite(pyccBuff, 1, size, f);
-  fclose(f);
-///
-  cmmCloseProfile(hPf);
-  hPf = cmmOpenProfile(pyccBuff, size);
-///
-// Open Grey profile
-  f = fopen("C:\\jrockit-j2sdk1.4.2_04\\jre\\lib\\cmm\\gray.pf", "rb");
-  fseek(f, 0L, SEEK_END);
-  size = ftell(f);
-  greyBuff = malloc(size);
-  fseek(f, 0L, SEEK_SET);
-  fread(greyBuff, 1, size, f);
-  fclose(f);
-
-  hPfGrey = cmmOpenProfile(greyBuff, size);
-/////////////////////
-// Transforms
-  {
-    unsigned char in[4] = {0, 0, 0, 0};
-    unsigned char gray[2] = {0,0};
-    unsigned char out[4];
-
-    xform = cmmCreateTransform(hPf, TYPE_RGBA_8, hPfGrey, TYPE_GRAYA_8, INTENT_PERCEPTUAL, 0);
-    xform1 = cmmCreateTransform(hPfGrey, TYPE_GRAYA_8, hPf, TYPE_RGBA_8, INTENT_PERCEPTUAL, 0);
-    cmsDoTransform(xform, in, gray, 1);
-    cmsDoTransform(xform1, gray, out, 1);
-    cmsDeleteTransform(xform);
-    cmsDeleteTransform(xform1);
-
-//    LPLCMSICCPROFILE profiles[3] = {hPf, hPfGrey, hPf};
-//    xform = cmmCreateMultiprofileTransform(profiles, 3, INTENT_PERCEPTUAL);
-//    cmsChangeBuffersFormat(xform, TYPE_RGBA_8, TYPE_RGBA_8);
-//    cmsDoTransform(xform, in, out, 1);
-//    cmsDeleteTransform(xform);
-    
-  }
-/////////////////////
-  cmmCloseProfile(hPf);
-  cmmCloseProfile(hPfGrey);
-  free(pyccBuff);
-}
-*/

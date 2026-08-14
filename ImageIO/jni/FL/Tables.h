@@ -51,7 +51,8 @@
 #define BIG5_ENCODING 3
 #define PRC_ENCODING 4
 
-typedef flong Fixed;
+/* TrueType 'Fixed' is 16.16 in 32 bits (not pointer-sized flong). */
+typedef fint Fixed;
 typedef long long LONGDT;
 
 enum
