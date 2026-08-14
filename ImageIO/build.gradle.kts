@@ -1,5 +1,6 @@
 plugins {
     id("com.android.library")
+    id("maven-publish")
 }
 
 android {
@@ -55,6 +56,59 @@ android {
         jniLibs {
             keepDebugSymbols += listOf("**/*.so")
             useLegacyPackaging = false
+        }
+    }
+
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
+}
+
+group = providers.gradleProperty("GROUP_ID").get()
+version = providers.gradleProperty("VERSION_NAME").get()
+
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            groupId = providers.gradleProperty("GROUP_ID").get()
+            artifactId = providers.gradleProperty("ARTIFACT_ID").get()
+            version = providers.gradleProperty("VERSION_NAME").get()
+
+            afterEvaluate {
+                from(components["release"])
+            }
+
+            pom {
+                name.set("ImageIO for Android")
+                description.set("Apache Harmony ImageIO / soft AWT port for Android.")
+                url.set("https://github.com/kshoji/ImageIO-for-Android")
+                licenses {
+                    license {
+                        name.set("Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("kshoji")
+                        name.set("kshoji")
+                        url.set("https://github.com/kshoji")
+                    }
+                }
+                scm {
+                    connection.set("scm:git:git://github.com/kshoji/ImageIO-for-Android.git")
+                    developerConnection.set("scm:git:ssh://github.com/kshoji/ImageIO-for-Android.git")
+                    url.set("https://github.com/kshoji/ImageIO-for-Android")
+                }
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            url = uri(rootProject.layout.projectDirectory.dir("library/repository"))
         }
     }
 }

@@ -38,6 +38,46 @@ See `NOTICE` for third-party license attributions.
 
 This repo’s `local.properties` may point at a project-local SDK under `.tools/` (gitignored). Override `sdk.dir` for your machine.
 
+## Maven
+
+Prebuilt AARs (with JNI `.so` for `armeabi-v7a` / `arm64-v8a` / `x86_64`) are published into this repository at `library/repository`.
+
+### Consume
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = uri("https://raw.githubusercontent.com/kshoji/ImageIO-for-Android/develop/library/repository")
+        }
+    }
+}
+```
+
+```kotlin
+// module build.gradle.kts
+dependencies {
+    implementation("jp.kshoji:imageio:0.1.0")
+}
+```
+
+Groovy equivalent: `implementation 'jp.kshoji:imageio:0.1.0'`.
+
+Point the Maven URL at the branch or tag that contains the published artifacts (default branch is `develop`).
+
+### Publish (maintainers)
+
+Bump `VERSION_NAME` in `gradle.properties`, then:
+
+```bash
+./gradlew :imageio:publishReleasePublicationToMavenRepository
+```
+
+Commit the updated files under `library/repository/`.
+
 ## Build
 
 ```bash
